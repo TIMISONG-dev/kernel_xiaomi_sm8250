@@ -162,8 +162,8 @@ root_schedtune = {
  *    implementation especially for the computation of the per-CPU boost
  *    value
  */
-/* Root plus foreground, background, top-app, rt, camera-daemon and nnapi-hal. */
-#define BOOSTGROUPS_COUNT 7
+/* Root plus foreground, background, top-app, rt, camera-daemon, nnapi-hal and for testing. */
+#define BOOSTGROUPS_COUNT 8
 
 /* Array of configured boostgroups */
 static struct schedtune *allocated_group[BOOSTGROUPS_COUNT] = {
