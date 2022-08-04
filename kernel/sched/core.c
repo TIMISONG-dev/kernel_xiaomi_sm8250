@@ -8713,6 +8713,9 @@ struct cgroup_subsys cpu_cgrp_subsys = {
 
 void dump_cpu_task(int cpu)
 {
+	if (trigger_single_cpu_backtrace(cpu))
+		return;
+
 	pr_info("Task dump for CPU %d:\n", cpu);
 	rcu_read_lock();
 	sched_show_task(rcu_dereference(cpu_curr(cpu)));
