@@ -8756,9 +8756,7 @@ void dump_cpu_task(int cpu)
 		return;
 
 	pr_info("Task dump for CPU %d:\n", cpu);
-	rcu_read_lock();
-	sched_show_task(rcu_dereference(cpu_curr(cpu)));
-	rcu_read_unlock();
+	sched_show_task(cpu_curr(cpu));
 }
 
 /*
