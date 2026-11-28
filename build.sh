@@ -18,6 +18,7 @@ source ../settings.sh
 # export ONLY=""
 # export SHAK=hash commit for squash revert KSU
 # export SHAB=hash commit for 5k battery
+# export SHAB2=if need more commits for 5k battery
 #
 
 MAIN=/home/timisong
@@ -299,6 +300,7 @@ if [ "$TYPE" = "test" ]; then
 
         if [ "$MOD_BATTERY" = "5k" ]; then
             git cherry-pick "$SHAB" >/dev/null 2>&1
+            git cherry-pick "$SHAB2" >/dev/null 2>&1
             if [ $? -ne 0 ]; then
                 git cherry-pick --abort >/dev/null 2>&1
                 exit 1
