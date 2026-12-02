@@ -10053,7 +10053,7 @@ static void uclamp_set(struct cgroup_subsys_state *css)
 
 	static struct uclamp_param tgts[] = {
 		{"top-app",             "10", "max", 1},
-		{"foreground",          "10", "max", 0},
+		{"foreground",          "10", "max", 1},
 		{"foreground_window",   "10", "max", 0},
 		{"display",             "10", "max", 0},
 		{"dex2oat",             "0",  "60",  0},
