@@ -21,6 +21,7 @@ identify the recovery image in any findings.
 | `kernel/xiaomi/sm8250` | This repository provides the kernel source and device configuration. |
 | `device/xiaomi/alioth` | [Alioth device tree](https://github.com/PocoF3Releases/device_xiaomi_alioth/blob/aosp-17/SECURITY.md) selects the device configuration and vendor policy. |
 | `device/xiaomi/sm8250-common` | [SM8250 common tree](https://github.com/PocoF3Releases/device_xiaomi_sm8250-common/blob/aosp-17/SECURITY.md) supplies shared BoardConfig and system_ext and vendor policy. |
+| `hardware/xiaomi` | [Xiaomi hardware tree](https://github.com/PocoF3Releases/hardware_xiaomi/blob/cnb/SECURITY.md) supplies SELinux policy, AIDL and HIDL interfaces, and HAL implementations selected by the product. |
 | `system/sepolicy` | [Evolution X platform policy](https://github.com/Evolution-X/system_sepolicy/tree/cnb), selected by the ROM manifest. |
 | `device/qcom/sepolicy_vndr` | Qualcomm vendor policy umbrella. The top-level `SEPolicy.mk` uses `hardware/qcom-caf/common/qcom_defs.mk` to select [`legacy-um/SEPolicy.mk`](https://github.com/LineageOS/android_device_qcom_sepolicy_vndr/blob/lineage-24.0-legacy-um/SEPolicy.mk) for Kona. |
 | `device/lineage/sepolicy` | [Evolution X device policy](https://github.com/Evolution-X/device_evolution_sepolicy/tree/cnb), selected by the ROM manifest. |
