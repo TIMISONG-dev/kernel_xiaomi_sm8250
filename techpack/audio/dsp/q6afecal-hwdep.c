@@ -59,32 +59,34 @@ static int q6afecal_hwdep_ioctl_shared(struct snd_hwdep *hw,
 {
 	struct afe_fw_info *fw_data = hw->private_data;
 	struct firmware_cal **fw = fw_data->fw;
+	unsigned int cal_type;
 	void *data;
 
-	if (!test_bit(fw_user.cal_type, fw_data->cal_bit)) {
-		pr_err("%s: q6afe didn't set this %d!!\n",
-				__func__, fw_user.cal_type);
-		return -EFAULT;
-	}
 	if (fw_user.cal_type >= Q6AFE_MAX_CAL ||
 		fw_user.cal_type < Q6AFE_MIN_CAL) {
 		pr_err("%s: wrong cal type sent %d\n",
 				__func__, fw_user.cal_type);
 		return -EFAULT;
 	}
-	if (fw_user.size > cal_size_info[fw_user.cal_type] ||
+	cal_type = fw_user.cal_type;
+	if (!test_bit(cal_type, fw_data->cal_bit)) {
+		pr_err("%s: q6afe didn't set this %d!!\n",
+				__func__, cal_type);
+		return -EFAULT;
+	}
+	if (fw_user.size > cal_size_info[cal_type] ||
 		fw_user.size <= 0) {
 		pr_err("%s: incorrect firmware size %d for %s\n",
 			__func__, fw_user.size,
-			cal_name_info[fw_user.cal_type]);
+			cal_name_info[cal_type]);
 		return -EFAULT;
 	}
-	data = fw[fw_user.cal_type]->data;
+	data = fw[cal_type]->data;
 	if (copy_from_user(data, fw_user.buffer, fw_user.size))
 		return -EFAULT;
-	fw[fw_user.cal_type]->size = fw_user.size;
+	fw[cal_type]->size = fw_user.size;
 	mutex_lock(&fw_data->lock);
-	set_bit(Q6AFECAL_RECEIVED, &fw_data->q6afecal_state[fw_user.cal_type]);
+	set_bit(Q6AFECAL_RECEIVED, &fw_data->q6afecal_state[cal_type]);
 	mutex_unlock(&fw_data->lock);
 	return 0;
 }
