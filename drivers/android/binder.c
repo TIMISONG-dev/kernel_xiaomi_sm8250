@@ -955,40 +955,31 @@ static void binder_free_thread(struct binder_thread *thread);
 static void binder_free_proc(struct binder_proc *proc);
 static void binder_inc_node_tmpref_ilocked(struct binder_node *node);
 
-static int task_get_unused_fd_flags(struct binder_proc *proc, int flags)
+static int task_fd_install(struct binder_proc *proc, struct file *file,
+			   unsigned int flags)
 {
 	unsigned long rlim_cur;
 	unsigned long irqs;
-	int ret;
+	int fd;
 
 	mutex_lock(&proc->files_lock);
 	if (proc->files == NULL) {
-		ret = -ESRCH;
+		fd = -ESRCH;
 		goto err;
 	}
 	if (!lock_task_sighand(proc->tsk, &irqs)) {
-		ret = -EMFILE;
+		fd = -EMFILE;
 		goto err;
 	}
 	rlim_cur = task_rlimit(proc->tsk, RLIMIT_NOFILE);
 	unlock_task_sighand(proc->tsk, &irqs);
 
-	ret = __alloc_fd(proc->files, 0, rlim_cur, flags);
+	fd = __alloc_fd(proc->files, 0, rlim_cur, flags);
+	if (fd >= 0)
+		__fd_install(proc->files, fd, file);
 err:
 	mutex_unlock(&proc->files_lock);
-	return ret;
-}
-
-/*
- * copied from fd_install
- */
-static void task_fd_install(
-	struct binder_proc *proc, unsigned int fd, struct file *file)
-{
-	mutex_lock(&proc->files_lock);
-	if (proc->files)
-		__fd_install(proc->files, fd, file);
-	mutex_unlock(&proc->files_lock);
+	return fd;
 }
 
 /*
@@ -2828,19 +2819,18 @@ static int binder_translate_fd(int fd,
 		goto err_security;
 	}
 
-	target_fd = task_get_unused_fd_flags(target_proc, O_CLOEXEC);
+	target_fd = task_fd_install(target_proc, file, O_CLOEXEC);
 	if (target_fd < 0) {
 		ret = -ENOMEM;
-		goto err_get_unused_fd;
+		goto err_fd_install;
 	}
-	task_fd_install(target_proc, target_fd, file);
 	trace_binder_transaction_fd(t, fd, target_fd);
 	binder_debug(BINDER_DEBUG_TRANSACTION, "        fd %d -> %d\n",
 		     fd, target_fd);
 
 	return target_fd;
 
-err_get_unused_fd:
+err_fd_install:
 err_security:
 	fput(file);
 err_fget:
