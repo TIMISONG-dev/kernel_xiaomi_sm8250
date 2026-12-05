@@ -57,11 +57,12 @@ struct ds28e16_data {
 
 unsigned int attr_trytimes = 1;
 
-unsigned char session_seed[32] = { 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
-				   0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
-				   0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
-				   0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
-				   0xAA, 0xAA, 0xAA, 0xAA };
+static unsigned char session_seed[32] = {
+	0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
+	0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
+	0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
+	0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA
+};
 /*
  * Host copy of the session secret that a genuine battery's DS28E16 derives
  * from session_seed in anonymous mode. It is a fixed vendor value shared by
@@ -73,8 +74,8 @@ static unsigned char S_secret[32] = {
 	0xDA, 0xC4, 0x41, 0x2F, 0x48, 0x93, 0xB5, 0xD9,
 	0xE1, 0xE5, 0x4B, 0x20, 0x9B, 0xF3, 0x77, 0x39
 };
-int auth_ANON = 1;
-int auth_BDCONST = 1;
+static const int auth_ANON = ANONYMOUS;
+static const int auth_BDCONST = 1;
 int pagenumber = 0;
 
 // maxim define
@@ -273,6 +274,12 @@ static int DS28E16_cmd_computeReadPageAuthentication_retry(
 		return DS_FALSE;
 
 	for (i = 0; i < GET_MAC_RETRY; i++) {
+		/* Never retransmit an authentication challenge after a failure. */
+		if (get_random_bytes_wait(challenge, MAXIM_RANDOM_LEN)) {
+			ds_err("Failed to obtain authentication challenge\n");
+			return DS_FALSE;
+		}
+
 		if (DS28E16_cmd_computeReadPageAuthentication(
 			    anon, pg, challenge, hmac) == DS_TRUE)
 			return DS_TRUE;
@@ -875,12 +882,6 @@ int AuthenticateDS28E16(int anon, int bdconst, int S_Secret_PageNum,
 	if (ds28el16_Read_RomID_retry(mi_romid) != DS_TRUE)
 		return ERROR_R_ROMID;
 
-	/*
-	 * The host recomputes the expected MAC from the challenge, so use a
-	 * fresh one for every exchange; a recorded response must not verify.
-	 */
-	get_random_bytes(Challenge, sizeof(Challenge));
-
 	// DS28E16 calculate its session secret
 	flag = DS28E16_cmd_computeS_Secret_retry(
 		anon, bdconst, S_Secret_PageNum, Secret_Seeds);
@@ -982,9 +983,6 @@ static enum power_supply_property verify_props[] = {
 	POWER_SUPPLY_PROP_PAGENUMBER,
 	POWER_SUPPLY_PROP_PAGEDATA,
 	POWER_SUPPLY_PROP_AUTHEN_RESULT,
-	POWER_SUPPLY_PROP_SESSION_SEED,
-	POWER_SUPPLY_PROP_AUTH_ANON,
-	POWER_SUPPLY_PROP_AUTH_BDCONST,
 	POWER_SUPPLY_PROP_PAGE0_DATA,
 	POWER_SUPPLY_PROP_PAGE1_DATA,
 	POWER_SUPPLY_PROP_VERIFY_MODEL_NAME,
@@ -1117,16 +1115,7 @@ static int verify_set_property(struct power_supply *psy,
 		if (ret != DS_TRUE)
 			return -EAGAIN;
 		break;
-	case POWER_SUPPLY_PROP_SESSION_SEED:
-		memcpy(session_seed, val->arrayval, 32);
-		break;
 */
-	case POWER_SUPPLY_PROP_AUTH_ANON:
-		auth_ANON = val->intval;
-		break;
-	case POWER_SUPPLY_PROP_AUTH_BDCONST:
-		auth_BDCONST = val->intval;
-		break;
 	case POWER_SUPPLY_PROP_MAXIM_BATT_CYCLE_COUNT:
 		DS28E16_cmd_decrementCounter();
 		break;
@@ -1153,9 +1142,6 @@ static int verify_prop_is_writeable(struct power_supply *psy,
 	switch (prop) {
 	case POWER_SUPPLY_PROP_PAGENUMBER:
 	case POWER_SUPPLY_PROP_PAGEDATA:
-	case POWER_SUPPLY_PROP_SESSION_SEED:
-	case POWER_SUPPLY_PROP_AUTH_ANON:
-	case POWER_SUPPLY_PROP_AUTH_BDCONST:
 	case POWER_SUPPLY_PROP_MAXIM_BATT_CYCLE_COUNT:
 		ret = 1;
 		break;
@@ -1395,82 +1381,6 @@ static ssize_t ds28e16_ds_time_store(struct device *dev,
 	return count;
 }
 
-static ssize_t
-ds28e16_ds_session_seed_status_read(struct device *dev,
-				    struct device_attribute *attr, char *buf)
-{
-	return scnprintf(
-		buf, PAGE_SIZE,
-		"%02x,%02x,%02x,%02x,%02x,%02x,%02x,%02x,\n%02x,%02x,%02x,%02x,%02x,%02x,%02x,%02x,\n%02x,%02x,%02x,%02x,%02x,%02x,%02x,%02x,\n%02x,%02x,%02x,%02x,%02x,%02x,%02x,%02x,\n",
-		session_seed[0], session_seed[1], session_seed[2],
-		session_seed[3], session_seed[4], session_seed[5],
-		session_seed[6], session_seed[7], session_seed[8],
-		session_seed[9], session_seed[10], session_seed[11],
-		session_seed[12], session_seed[13], session_seed[14],
-		session_seed[15], session_seed[16], session_seed[17],
-		session_seed[18], session_seed[19], session_seed[20],
-		session_seed[21], session_seed[22], session_seed[23],
-		session_seed[24], session_seed[25], session_seed[26],
-		session_seed[27], session_seed[28], session_seed[29],
-		session_seed[30], session_seed[31]);
-}
-
-static ssize_t ds28e16_ds_session_seed_store(struct device *dev,
-					     struct device_attribute *attr,
-					     const char *buf, size_t count)
-{
-	if (sscanf(buf,
-		   "%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx,%2hhx",
-		   &session_seed[0], &session_seed[1], &session_seed[2],
-		   &session_seed[3], &session_seed[4], &session_seed[5],
-		   &session_seed[6], &session_seed[7], &session_seed[8],
-		   &session_seed[9], &session_seed[10], &session_seed[11],
-		   &session_seed[12], &session_seed[13], &session_seed[14],
-		   &session_seed[15], &session_seed[16], &session_seed[17],
-		   &session_seed[18], &session_seed[19], &session_seed[20],
-		   &session_seed[21], &session_seed[22], &session_seed[23],
-		   &session_seed[24], &session_seed[25], &session_seed[26],
-		   &session_seed[27], &session_seed[28], &session_seed[29],
-		   &session_seed[30], &session_seed[31]) != 32)
-		return -EINVAL;
-
-	return count;
-}
-
-static ssize_t ds28e16_ds_auth_ANON_status_read(struct device *dev,
-						struct device_attribute *attr,
-						char *buf)
-{
-	return scnprintf(buf, PAGE_SIZE, "%02x\n", auth_ANON);
-}
-
-static ssize_t ds28e16_ds_auth_ANON_store(struct device *dev,
-					  struct device_attribute *attr,
-					  const char *buf, size_t count)
-{
-	if (sscanf(buf, "%d", &auth_ANON) != 1)
-		return -EINVAL;
-
-	return count;
-}
-
-static ssize_t
-ds28e16_ds_auth_BDCONST_status_read(struct device *dev,
-				    struct device_attribute *attr, char *buf)
-{
-	return scnprintf(buf, PAGE_SIZE, "%02x\n", auth_BDCONST);
-}
-
-static ssize_t ds28e16_ds_auth_BDCONST_store(struct device *dev,
-					     struct device_attribute *attr,
-					     const char *buf, size_t count)
-{
-	if (sscanf(buf, "%d", &auth_BDCONST) != 1)
-		return -EINVAL;
-
-	return count;
-}
-
 static ssize_t ds28e16_ds_readstatus_status_read(struct device *dev,
 						 struct device_attribute *attr,
 						 char *buf)
@@ -1516,24 +1426,14 @@ static DEVICE_ATTR(ds_pagedata, S_IRUSR | S_IWUSR,
 		   ds28e16_ds_pagedata_status_read, ds28e16_ds_pagedata_store);
 static DEVICE_ATTR(ds_time, S_IRUSR | S_IWUSR,
 		   ds28e16_ds_time_status_read, ds28e16_ds_time_store);
-static DEVICE_ATTR(ds_session_seed, S_IRUSR | S_IWUSR,
-		   ds28e16_ds_session_seed_status_read,
-		   ds28e16_ds_session_seed_store);
-static DEVICE_ATTR(ds_auth_ANON, S_IRUSR | S_IWUSR,
-		   ds28e16_ds_auth_ANON_status_read,
-		   ds28e16_ds_auth_ANON_store);
-static DEVICE_ATTR(ds_auth_BDCONST, S_IRUSR | S_IWUSR,
-		   ds28e16_ds_auth_BDCONST_status_read,
-		   ds28e16_ds_auth_BDCONST_store);
 static DEVICE_ATTR(ds_Auth_Result, S_IRUSR, ds28e16_ds_Auth_Result_status_read,
 		   NULL);
 
 static struct attribute *ds_attributes[] = {
 	&dev_attr_ds_readstatus.attr,  &dev_attr_ds_romid.attr,
 	&dev_attr_ds_pagenumber.attr,  &dev_attr_ds_pagedata.attr,
-	&dev_attr_ds_time.attr,	       &dev_attr_ds_session_seed.attr,
-	&dev_attr_ds_auth_ANON.attr,   &dev_attr_ds_auth_BDCONST.attr,
-	&dev_attr_ds_Auth_Result.attr, NULL,
+	&dev_attr_ds_time.attr,	       &dev_attr_ds_Auth_Result.attr,
+	NULL,
 };
 
 static const struct attribute_group ds_attr_group = {
