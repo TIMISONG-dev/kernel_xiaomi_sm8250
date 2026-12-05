@@ -1002,6 +1002,14 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 				rc = -EINVAL;
 				return rc;
 			}
+			if ((io_cfg->offsets[0] >= buf_size) ||
+				(sizeof(struct ois_data_eis_t) >
+				(buf_size - io_cfg->offsets[0]))) {
+				CAM_ERR(CAM_OIS,
+					"invalid offset %u for buf size %zu",
+					io_cfg->offsets[0], buf_size);
+				return -EINVAL;
+			}
 			read_buffer += io_cfg->offsets[0];
 
 			if (buf_size != sizeof(struct ois_data_eis_t)) {
@@ -1083,6 +1091,14 @@ static int cam_tele_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
                          "invalid buffer to copy data");
                  rc = -EINVAL;
                  return rc;
+            }
+            if ((io_cfg->offsets[0] >= buf_size) ||
+                (sizeof(struct ois_tele_data_eis_t) >
+                (buf_size - io_cfg->offsets[0]))) {
+                CAM_ERR(CAM_OIS,
+                    "invalid offset %u for buf size %zu",
+                    io_cfg->offsets[0], buf_size);
+                return -EINVAL;
             }
             read_buffer += io_cfg->offsets[0];
 
