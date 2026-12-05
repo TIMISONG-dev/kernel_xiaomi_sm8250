@@ -588,6 +588,7 @@ struct smb_charger {
 	u32			sdam_base;
 	bool			pd_not_supported;
 	bool			batt_verified;
+	int			batt_unverify_fcc_ua;
 
 	/* locks */
 	struct mutex		smb_lock;
