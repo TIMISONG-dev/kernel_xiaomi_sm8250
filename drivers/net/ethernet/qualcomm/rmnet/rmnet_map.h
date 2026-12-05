@@ -4,7 +4,11 @@
 #ifndef _RMNET_MAP_H_
 #define _RMNET_MAP_H_
 
+#include <linux/ip.h>
+#include <linux/ipv6.h>
 #include <linux/skbuff.h>
+#include <linux/tcp.h>
+#include <linux/udp.h>
 #include "rmnet_config.h"
 
 struct rmnet_map_control_command {
@@ -101,6 +105,58 @@ struct rmnet_map_v5_coal_header {
 
 	struct rmnet_map_v5_nl_pair nl_pairs[RMNET_MAP_V5_MAX_NLOS];
 } __aligned(1);
+
+static inline bool rmnet_map_validate_header_lengths(u8 ip_proto, u16 ip_len,
+						     u8 trans_proto,
+						     u16 trans_len,
+						     u32 pkt_len)
+{
+	if ((ip_proto == 4 && ip_len < sizeof(struct iphdr)) ||
+	    (ip_proto == 6 && ip_len < sizeof(struct ipv6hdr)) ||
+	    (ip_proto != 4 && ip_proto != 6))
+		return false;
+
+	if ((trans_proto == IPPROTO_TCP &&
+	     trans_len < sizeof(struct tcphdr)) ||
+	    (trans_proto == IPPROTO_UDP &&
+	     trans_len < sizeof(struct udphdr)))
+		return false;
+
+	if (ip_len > pkt_len)
+		return false;
+
+	return trans_len <= pkt_len - ip_len;
+}
+
+static inline bool
+rmnet_map_validate_coal_packet_lengths(
+				const struct rmnet_map_v5_coal_header *coal_hdr,
+				u8 ip_proto, u16 ip_len, u8 trans_proto,
+				u16 trans_len, u32 frame_len)
+{
+	u32 data_len = ip_len + trans_len;
+	u16 pkt_len;
+	int i;
+
+	if (!rmnet_map_validate_header_lengths(ip_proto, ip_len, trans_proto,
+					       trans_len, frame_len))
+		return false;
+
+	for (i = 0; i < coal_hdr->num_nlos; i++) {
+		pkt_len = ntohs(coal_hdr->nl_pairs[i].pkt_len);
+		if (!rmnet_map_validate_header_lengths(ip_proto, ip_len,
+						       trans_proto, trans_len,
+						       pkt_len))
+			return false;
+
+		data_len += (pkt_len - ip_len - trans_len) *
+			    coal_hdr->nl_pairs[i].num_packets;
+		if (data_len > frame_len)
+			return false;
+	}
+
+	return true;
+}
 
 /* QMAP v4 headers */
 struct rmnet_map_dl_csum_trailer {
