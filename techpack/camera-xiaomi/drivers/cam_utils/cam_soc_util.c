@@ -2023,6 +2023,7 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 	struct cam_cmd_buf_desc *cmd_desc, uint64_t req_id,
 	cam_soc_util_regspace_data_cb reg_data_cb)
 {
+	int32_t cmd_hdl;
 	int                               rc = 0, i, j;
 	uintptr_t                         cpu_addr = 0;
 	uintptr_t                         cmd_buf_start = 0;
@@ -2049,7 +2050,8 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 		return -EINVAL;
 	}
 
-	rc = cam_mem_get_cpu_buf(cmd_desc->mem_handle, &cpu_addr, &buf_size);
+	cmd_hdl = cmd_desc->mem_handle;
+	rc = cam_mem_get_cpu_buf(cmd_hdl, &cpu_addr, &buf_size);
 	if (rc) {
 		CAM_ERR(CAM_UTIL, "Failed in Get cpu addr, rc=%d, cpu_addr=%pK",
 			rc, (void *)cpu_addr);
@@ -2235,6 +2237,6 @@ int cam_soc_util_reg_dump_to_cmd_buf(void *ctx,
 	}
 
 end:
-	cam_mem_put_cpu_buf(cmd_desc->mem_handle);
+	cam_mem_put_cpu_buf(cmd_hdl);
 	return rc;
 }

@@ -94,6 +94,7 @@ static int cam_isp_update_dual_config(
 	struct cam_ife_hw_mgr_res          *res_list_isp_out,
 	uint32_t                            size_isp_out)
 {
+	int32_t cmd_hdl;
 	int rc = -EINVAL;
 	struct cam_isp_dual_config                 *dual_config;
 	struct cam_ife_hw_mgr_res                  *hw_mgr_res;
@@ -108,8 +109,8 @@ static int cam_isp_update_dual_config(
 	CAM_DBG(CAM_ISP, "cmd des size %d, length: %d",
 		cmd_desc->size, cmd_desc->length);
 
-	rc = cam_packet_util_get_cmd_mem_addr(
-		cmd_desc->mem_handle, &cpu_addr, &len);
+	cmd_hdl = cmd_desc->mem_handle;
+	rc = cam_packet_util_get_cmd_mem_addr(cmd_hdl, &cpu_addr, &len);
 	if (rc)
 		return rc;
 
@@ -178,7 +179,7 @@ static int cam_isp_update_dual_config(
 	}
 
 end:
-	cam_mem_put_cpu_buf(cmd_desc->mem_handle);
+	cam_mem_put_cpu_buf(cmd_hdl);
 	return rc;
 }
 

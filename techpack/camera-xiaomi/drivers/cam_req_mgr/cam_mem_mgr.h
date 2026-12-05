@@ -44,6 +44,7 @@ enum cam_smmu_mapping_client {
  * @active:      state of the buffer
  * @is_imported: Flag indicating if buffer is imported from an FD in user space
  * @cpu_refs:    number of kernel users of kmdvaddr, protected by cpu_lock
+ * @cpu_handle:  handle the cpu_refs were taken with, protected by cpu_lock
  * @cpu_unmap_pending: buffer was released while kernel users held kmdvaddr;
  *               the kernel mapping and slot are freed by the last user
  * @cpu_dma_buf: dma_buf reference kept for a pending kernel unmap
@@ -64,6 +65,7 @@ struct cam_mem_buf_queue {
 	bool active;
 	bool is_imported;
 	uint32_t cpu_refs;
+	int32_t cpu_handle;
 	bool cpu_unmap_pending;
 	struct dma_buf *cpu_dma_buf;
 	uintptr_t cpu_kvaddr;

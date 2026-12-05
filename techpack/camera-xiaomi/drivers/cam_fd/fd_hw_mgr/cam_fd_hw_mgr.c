@@ -529,6 +529,7 @@ static int cam_fd_mgr_util_prepare_io_buf_info(int32_t iommu_hdl,
 	struct cam_fd_hw_io_buffer *input_buf,
 	struct cam_fd_hw_io_buffer *output_buf, uint32_t io_buf_size)
 {
+	int32_t io_hdl;
 	int rc = -EINVAL;
 	uint32_t plane, num_out_buf, num_in_buf;
 	int i, j;
@@ -603,8 +604,8 @@ static int cam_fd_mgr_util_prepare_io_buf_info(int32_t iommu_hdl,
 			}
 
 			if (need_cpu_map) {
-				rc = cam_mem_get_cpu_buf(
-					io_cfg[i].mem_handle[plane],
+				io_hdl = io_cfg[i].mem_handle[plane];
+				rc = cam_mem_get_cpu_buf(io_hdl,
 					&cpu_addr[plane], &size);
 				/*
 				 * cpu_addr is not dereferenced; the FD core
@@ -612,8 +613,7 @@ static int cam_fd_mgr_util_prepare_io_buf_info(int32_t iommu_hdl,
 				 * frame completes.
 				 */
 				if (!rc)
-					cam_mem_put_cpu_buf(
-						io_cfg[i].mem_handle[plane]);
+					cam_mem_put_cpu_buf(io_hdl);
 				if (rc || ((io_addr[plane] & 0xFFFFFFFF)
 					!= io_addr[plane])) {
 					CAM_ERR(CAM_FD,

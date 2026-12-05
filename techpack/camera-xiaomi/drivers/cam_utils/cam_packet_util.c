@@ -98,6 +98,7 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 	uint32_t                 kmd_buf_size;
 	struct cam_cmd_buf_desc *cmd_desc;
 	uint32_t                *cpu_addr;
+	int32_t                  cmd_hdl;
 
 	if (!packet || !kmd_buf) {
 		CAM_ERR(CAM_UTIL, "Invalid arg %pK %pK", packet, kmd_buf);
@@ -120,8 +121,12 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 	if (rc)
 		return rc;
 
-	rc = cam_packet_util_get_cmd_mem_addr(cmd_desc->mem_handle, &cpu_addr,
-		&len);
+	/*
+	 * The descriptor lives in memory userspace can still write, so use one
+	 * snapshot of the handle for the lookup, the caller's put and ours.
+	 */
+	cmd_hdl = cmd_desc->mem_handle;
+	rc = cam_packet_util_get_cmd_mem_addr(cmd_hdl, &cpu_addr, &len);
 	if (rc)
 		return rc;
 
@@ -164,7 +169,7 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 		packet->kmd_cmd_buf_offset, cpu_addr);
 
 	kmd_buf->cpu_addr   = cpu_addr;
-	kmd_buf->handle     = cmd_desc->mem_handle;
+	kmd_buf->handle     = cmd_hdl;
 	kmd_buf->offset     = cmd_desc->offset + kmd_buf_offset;
 	kmd_buf->size       = kmd_buf_size;
 	kmd_buf->used_bytes = 0;
@@ -173,13 +178,14 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 	return rc;
 
 put_buf:
-	cam_mem_put_cpu_buf(cmd_desc->mem_handle);
+	cam_mem_put_cpu_buf(cmd_hdl);
 	return rc;
 }
 
 int cam_packet_util_process_patches(struct cam_packet *packet,
 	int32_t iommu_hdl, int32_t sec_mmu_hdl)
 {
+	int32_t dst_hdl;
 	struct cam_patch_desc *patch_desc = NULL;
 	dma_addr_t iova_addr;
 	uintptr_t  cpu_addr = 0;
@@ -212,7 +218,8 @@ int cam_packet_util_process_patches(struct cam_packet *packet,
 		src_buf_iova_addr = (uint32_t *)iova_addr;
 		temp = iova_addr;
 
-		rc = cam_mem_get_cpu_buf(patch_desc[i].dst_buf_hdl,
+		dst_hdl = patch_desc[i].dst_buf_hdl;
+		rc = cam_mem_get_cpu_buf(dst_hdl,
 			&cpu_addr, &dst_buf_len);
 		if (rc < 0) {
 			CAM_ERR(CAM_UTIL, "unable to get dst buf address");
@@ -227,7 +234,7 @@ int cam_packet_util_process_patches(struct cam_packet *packet,
 		if ((size_t)patch_desc[i].src_offset >= src_buf_size) {
 			CAM_ERR(CAM_UTIL,
 				"Invalid src buf patch offset");
-			cam_mem_put_cpu_buf(patch_desc[i].dst_buf_hdl);
+			cam_mem_put_cpu_buf(dst_hdl);
 			return -EINVAL;
 		}
 
@@ -236,7 +243,7 @@ int cam_packet_util_process_patches(struct cam_packet *packet,
 			(size_t)patch_desc[i].dst_offset)) {
 			CAM_ERR(CAM_UTIL,
 				"Invalid dst buf patch offset");
-			cam_mem_put_cpu_buf(patch_desc[i].dst_buf_hdl);
+			cam_mem_put_cpu_buf(dst_hdl);
 			return -EINVAL;
 		}
 
@@ -250,7 +257,7 @@ int cam_packet_util_process_patches(struct cam_packet *packet,
 			"patch is done for dst %pK with src %pK value %llx",
 			dst_cpu_addr, src_buf_iova_addr,
 			*((uint64_t *)dst_cpu_addr));
-		cam_mem_put_cpu_buf(patch_desc[i].dst_buf_hdl);
+		cam_mem_put_cpu_buf(dst_hdl);
 	}
 
 	return rc;
@@ -260,6 +267,7 @@ int cam_packet_util_process_generic_cmd_buffer(
 	struct cam_cmd_buf_desc *cmd_buf,
 	cam_packet_generic_blob_handler blob_handler_cb, void *user_data)
 {
+	int32_t cmd_hdl;
 	int       rc = 0;
 	uintptr_t  cpu_addr = 0;
 	size_t    buf_size;
@@ -279,7 +287,8 @@ int cam_packet_util_process_generic_cmd_buffer(
 		return -EINVAL;
 	}
 
-	rc = cam_mem_get_cpu_buf(cmd_buf->mem_handle, &cpu_addr, &buf_size);
+	cmd_hdl = cmd_buf->mem_handle;
+	rc = cam_mem_get_cpu_buf(cmd_hdl, &cpu_addr, &buf_size);
 	if (rc) {
 		CAM_ERR(CAM_UTIL, "Failed in Get cpu addr, rc=%d, cpu_addr=%pK",
 			rc, (void *)cpu_addr);
@@ -350,6 +359,6 @@ int cam_packet_util_process_generic_cmd_buffer(
 	}
 
 end:
-	cam_mem_put_cpu_buf(cmd_buf->mem_handle);
+	cam_mem_put_cpu_buf(cmd_hdl);
 	return rc;
 }

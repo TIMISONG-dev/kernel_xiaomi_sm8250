@@ -697,6 +697,7 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 	struct cam_packet *csl_packet,
 	struct cam_eeprom_ctrl_t *e_ctrl)
 {
+	int32_t cmd_hdl;
 	struct cam_cmd_buf_desc        *cmd_desc = NULL;
 	uint32_t                       *offset = NULL;
 	int32_t                         i, rc = 0;
@@ -730,7 +731,8 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 		if (!total_cmd_buf_in_bytes)
 			continue;
 
-		rc = cam_mem_get_cpu_buf(cmd_desc[i].mem_handle,
+		cmd_hdl = cmd_desc[i].mem_handle;
+		rc = cam_mem_get_cpu_buf(cmd_hdl,
 			&generic_pkt_addr, &pkt_len);
 		if (rc) {
 			CAM_ERR(CAM_EEPROM, "Failed to get cpu buf");
@@ -887,14 +889,14 @@ static int32_t cam_eeprom_parse_write_memory_packet(
 				break;
 			}
 		}
-		cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+		cam_mem_put_cpu_buf(cmd_hdl);
 	}
 
 	return rc;
 
 end:
 	/* Only reached with cmd_desc[i] still held */
-	cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+	cam_mem_put_cpu_buf(cmd_hdl);
 	return rc;
 }
 
@@ -908,6 +910,7 @@ end:
 static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 	struct cam_packet *csl_packet)
 {
+	int32_t cmd_hdl;
 	int32_t                         rc = 0;
 	int                             i = 0;
 	struct cam_cmd_buf_desc        *cmd_desc = NULL;
@@ -947,7 +950,8 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 		processed_cmd_buf_in_bytes = 0;
 		if (!total_cmd_buf_in_bytes)
 			continue;
-		rc = cam_mem_get_cpu_buf(cmd_desc[i].mem_handle,
+		cmd_hdl = cmd_desc[i].mem_handle;
+		rc = cam_mem_get_cpu_buf(cmd_hdl,
 			&generic_pkt_addr, &pkt_len);
 		if (rc) {
 			CAM_ERR(CAM_EEPROM, "Failed to get cpu buf");
@@ -1042,14 +1046,14 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 			}
 		}
 		e_ctrl->cal_data.num_map = num_map + 1;
-		cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+		cam_mem_put_cpu_buf(cmd_hdl);
 	}
 
 	return rc;
 
 end:
 	/* Only reached with cmd_desc[i] still held */
-	cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+	cam_mem_put_cpu_buf(cmd_hdl);
 	return rc;
 }
 
@@ -1064,6 +1068,7 @@ end:
 static int32_t cam_eeprom_get_cal_data(struct cam_eeprom_ctrl_t *e_ctrl,
 	struct cam_packet *csl_packet)
 {
+	int32_t io_hdl;
 	struct cam_buf_io_cfg *io_cfg;
 	uint32_t              i = 0;
 	int                   rc = 0;
@@ -1082,7 +1087,8 @@ static int32_t cam_eeprom_get_cal_data(struct cam_eeprom_ctrl_t *e_ctrl,
 	for (i = 0; i < csl_packet->num_io_configs; i++) {
 		CAM_DBG(CAM_EEPROM, "Direction: %d:", io_cfg->direction);
 		if (io_cfg->direction == CAM_BUF_OUTPUT) {
-			rc = cam_mem_get_cpu_buf(io_cfg->mem_handle[0],
+			io_hdl = io_cfg->mem_handle[0];
+			rc = cam_mem_get_cpu_buf(io_hdl,
 				&buf_addr, &buf_size);
 			if (rc) {
 				CAM_ERR(CAM_EEPROM, "Fail in get buffer: %d",
@@ -1119,7 +1125,7 @@ static int32_t cam_eeprom_get_cal_data(struct cam_eeprom_ctrl_t *e_ctrl,
 				e_ctrl->cal_data.num_data);
 			memcpy(read_buffer, e_ctrl->cal_data.mapdata,
 					e_ctrl->cal_data.num_data);
-			cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
+			cam_mem_put_cpu_buf(io_hdl);
 		} else {
 			CAM_ERR(CAM_EEPROM, "Invalid direction");
 			rc = -EINVAL;
@@ -1129,7 +1135,7 @@ static int32_t cam_eeprom_get_cal_data(struct cam_eeprom_ctrl_t *e_ctrl,
 	return rc;
 
 put_buf:
-	cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
+	cam_mem_put_cpu_buf(io_hdl);
 	return rc;
 }
 
