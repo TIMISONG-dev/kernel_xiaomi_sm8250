@@ -130,8 +130,8 @@ int DS28E16_cmd_computeS_Secret(
 
 // host functions
 int AuthenticateDS28E16(int anon, int bdconst, int S_Secret_PageNum,
-			int PageNum, unsigned char *Challenge,
-			unsigned char *Secret_Seeds, unsigned char *S_Secret);
+			int PageNum, unsigned char *Secret_Seeds,
+			unsigned char *S_Secret);
 
 static int ds28el16_Read_RomID_retry(unsigned char *RomID);
 static int ds28el16_get_page_status_retry(unsigned char *data);
