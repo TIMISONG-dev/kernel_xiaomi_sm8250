@@ -864,7 +864,7 @@ static int cam_lrme_mgr_hw_prepare_update(void *hw_mgr_priv,
 		hw_mgr->device_iommu.non_secure, hw_mgr->device_iommu.secure);
 	if (rc) {
 		CAM_ERR(CAM_LRME, "Patch packet failed, rc=%d", rc);
-		return rc;
+		goto put_kmd_buf;
 	}
 
 	memset(&config_args, 0, sizeof(config_args));
@@ -876,18 +876,19 @@ static int cam_lrme_mgr_hw_prepare_update(void *hw_mgr_priv,
 		CAM_LRME_MAX_IO_BUFFER);
 	if (rc) {
 		CAM_ERR(CAM_LRME, "Error in prepare IO Buf %d", rc);
-		goto error;
+		goto put_kmd_buf;
 	}
 	/* Check port number */
 	if (args->num_in_map_entries == 0 || args->num_out_map_entries == 0) {
 		CAM_ERR(CAM_LRME, "Error in port number in %d, out %d",
 			args->num_in_map_entries, args->num_out_map_entries);
 		rc = -EINVAL;
-		goto error;
+		goto put_kmd_buf;
 	}
 
 	rc = cam_lrme_mgr_util_prepare_hw_update_entries(hw_mgr, args,
 		&config_args, &kmd_buf);
+	cam_mem_put_cpu_buf(kmd_buf.handle);
 	if (rc) {
 		CAM_ERR(CAM_LRME, "Error in hw update entries %d", rc);
 		goto error;
@@ -913,6 +914,8 @@ static int cam_lrme_mgr_hw_prepare_update(void *hw_mgr_priv,
 
 	return 0;
 
+put_kmd_buf:
+	cam_mem_put_cpu_buf(kmd_buf.handle);
 error:
 	return rc;
 }

@@ -114,6 +114,10 @@ int cam_virtual_cdm_submit_bl(struct cam_hw_info *cdm_hw,
 			if ((len - cdm_cmd->cmd[i].offset) <
 				cdm_cmd->cmd[i].len) {
 				CAM_ERR(CAM_CDM, "Not enough buffer");
+				if (req->data->type ==
+					CAM_CDM_BL_CMD_TYPE_MEM_HANDLE)
+					cam_mem_put_cpu_buf(
+					cdm_cmd->cmd[i].bl_addr.mem_handle);
 				rc = -EINVAL;
 				break;
 			}
@@ -128,6 +132,9 @@ int cam_virtual_cdm_submit_bl(struct cam_hw_info *cdm_hw,
 					((cdm_cmd->cmd[i].offset)/4)),
 				cdm_cmd->cmd[i].len, client->data.base_array,
 				client->data.base_array_cnt, core->bl_tag);
+			if (req->data->type == CAM_CDM_BL_CMD_TYPE_MEM_HANDLE)
+				cam_mem_put_cpu_buf(
+					cdm_cmd->cmd[i].bl_addr.mem_handle);
 			if (rc) {
 				CAM_ERR(CAM_CDM,
 					"write failed for cnt=%d:%d len %u",
@@ -136,6 +143,10 @@ int cam_virtual_cdm_submit_bl(struct cam_hw_info *cdm_hw,
 				break;
 			}
 		} else {
+			if (!rc && req->data->type ==
+				CAM_CDM_BL_CMD_TYPE_MEM_HANDLE)
+				cam_mem_put_cpu_buf(
+					cdm_cmd->cmd[i].bl_addr.mem_handle);
 			CAM_ERR(CAM_CDM,
 				"Sanity check failed for hdl=%x len=%zu:%d",
 				cdm_cmd->cmd[i].bl_addr.mem_handle, len,

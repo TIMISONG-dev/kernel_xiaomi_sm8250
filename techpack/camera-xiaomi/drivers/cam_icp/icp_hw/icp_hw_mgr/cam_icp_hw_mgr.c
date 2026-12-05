@@ -85,6 +85,7 @@ static int cam_icp_dump_io_cfg(struct cam_icp_hw_ctx_data *ctx_data,
 		}
 	}
 
+	cam_mem_put_cpu_buf(buf_handle);
 	return rc;
 }
 
@@ -4098,6 +4099,7 @@ static int cam_icp_mgr_process_cmd_desc(struct cam_icp_hw_mgr *hw_mgr,
 					num_cmd_buf--;
 				return rc;
 			}
+			cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
 			if ((len <= cmd_desc[i].offset) ||
 				(cmd_desc[i].size < cmd_desc[i].length) ||
 				((len - cmd_desc[i].offset) <

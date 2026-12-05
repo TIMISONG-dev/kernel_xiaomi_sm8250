@@ -182,7 +182,7 @@ static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
 			 sizeof(struct cam_packet), len);
 		rc = -EINVAL;
-		return rc;
+		goto put_pkt;
 	}
 
 	remain_len -= (size_t)cfg_dev->offset;
@@ -193,7 +193,7 @@ static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 		remain_len)) {
 		CAM_ERR(CAM_CSIPHY, "Invalid packet params");
 		rc = -EINVAL;
-		return rc;
+		goto put_pkt;
 	}
 
 	cmd_desc = (struct cam_cmd_buf_desc *)
@@ -205,7 +205,7 @@ static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 	if (rc < 0) {
 		CAM_ERR(CAM_CSIPHY,
 			"Failed to get cmd buf Mem address : %d", rc);
-		return rc;
+		goto put_pkt;
 	}
 
 	if ((len < sizeof(struct cam_csiphy_info)) ||
@@ -213,7 +213,7 @@ static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 		CAM_ERR(CAM_CSIPHY,
 			"Not enough buffer provided for cam_cisphy_info");
 		rc = -EINVAL;
-		return rc;
+		goto put_cmd_buf;
 	}
 
 	cmd_buf = (uint32_t *)generic_ptr;
@@ -243,6 +243,10 @@ static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 		cam_csiphy_update_secure_info(csiphy_dev,
 			cam_cmd_csiphy_info, cfg_dev);
 
+put_cmd_buf:
+	cam_mem_put_cpu_buf(cmd_desc->mem_handle);
+put_pkt:
+	cam_mem_put_cpu_buf((int32_t) cfg_dev->packet_handle);
 	return rc;
 }
 

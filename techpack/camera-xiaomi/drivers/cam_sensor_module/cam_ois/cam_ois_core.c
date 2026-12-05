@@ -934,6 +934,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 			if (!read_buffer) {
 				CAM_ERR(CAM_OIS,
 						"invalid buffer to copy data");
+				cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
 				rc = -EINVAL;
 				return rc;
 			}
@@ -943,6 +944,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 				CAM_ERR(CAM_OIS,
 					"invalid offset %u for buf size %zu",
 					io_cfg->offsets[0], buf_size);
+				cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
 				return -EINVAL;
 			}
 			read_buffer += io_cfg->offsets[0];
@@ -950,6 +952,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 			if (buf_size != sizeof(struct ois_data_eis_t)) {
 				CAM_ERR(CAM_OIS,
 						"failed to copy, Invalid size");
+				cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
 				rc = -EINVAL;
 				return rc;
 			}
@@ -957,6 +960,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 			CAM_DBG(CAM_OIS, "copy the data, len:%d",
 					num_data);
 			memcpy(read_buffer, &o_ctrl->ois_data, sizeof(struct ois_data_eis_t));
+			cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
 
 		} else {
 			CAM_ERR(CAM_OIS, "Invalid direction");
@@ -1019,7 +1023,8 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 		CAM_ERR(CAM_OIS,
 			"Inval cam_packet strut size: %zu, len_of_buff: %zu",
 			 sizeof(struct cam_packet), pkt_len);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto put_pkt;
 	}
 
 	remain_len -= (size_t)dev_config.offset;
@@ -1029,7 +1034,8 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 	if (cam_packet_util_validate_packet(csl_packet,
 		remain_len)) {
 		CAM_ERR(CAM_OIS, "Invalid packet params");
-		return -EINVAL;
+		rc = -EINVAL;
+		goto put_pkt;
 	}
 
 
@@ -1050,12 +1056,14 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			if (rc < 0) {
 				CAM_ERR(CAM_OIS, "Failed to get cpu buf : 0x%x",
 					cmd_desc[i].mem_handle);
-				return rc;
+				goto put_pkt;
 			}
 			cmd_buf = (uint32_t *)generic_ptr;
 			if (!cmd_buf) {
 				CAM_ERR(CAM_OIS, "invalid cmd buf");
-				return -EINVAL;
+				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				rc = -EINVAL;
+				goto put_pkt;
 			}
 
 			if ((len_of_buff < sizeof(struct common_header)) ||
@@ -1063,7 +1071,9 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				sizeof(struct common_header)))) {
 				CAM_ERR(CAM_OIS,
 					"Invalid length for sensor cmd");
-				return -EINVAL;
+				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				rc = -EINVAL;
+				goto put_pkt;
 			}
 			remain_len = len_of_buff - cmd_desc[i].offset;
 			cmd_buf += cmd_desc[i].offset / sizeof(uint32_t);
@@ -1076,7 +1086,8 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 					"Failed in parsing slave info");
-					return rc;
+					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					goto put_pkt;
 				}
 				break;
 			case CAMERA_SENSOR_CMD_TYPE_PWR_UP:
@@ -1090,7 +1101,8 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc) {
 					CAM_ERR(CAM_OIS,
 					"Failed: parse power settings");
-					return rc;
+					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					goto put_pkt;
 				}
 				break;
 			default:
@@ -1108,7 +1120,8 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 					"init parsing failed: %d", rc);
-					return rc;
+					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					goto put_pkt;
 				}
 			} else if ((o_ctrl->is_ois_calib != 0) &&
 				(o_ctrl->i2c_calib_data.is_settings_valid ==
@@ -1125,7 +1138,8 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 						"Calib parsing failed: %d", rc);
-					return rc;
+					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					goto put_pkt;
 				}
 			} else if ((o_ctrl->is_ois_pre_init != 0) && //xiaomi add begin
 				(o_ctrl->i2c_pre_init_data.is_settings_valid ==
@@ -1142,18 +1156,20 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 						"pre init settings parsing failed: %d", rc);
-					return rc;
+					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					goto put_pkt;
 				}
 			} //xiaomi add end
 			break;
 			}
+			cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
 		}
 
 		if (o_ctrl->cam_ois_state != CAM_OIS_CONFIG) {
 			rc = cam_ois_power_up(o_ctrl);
 			if (rc) {
 				CAM_ERR(CAM_OIS, " OIS Power up failed");
-				return rc;
+				goto put_pkt;
 			}
 			o_ctrl->cam_ois_state = CAM_OIS_CONFIG;
 		}
@@ -1244,7 +1260,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			CAM_WARN(CAM_OIS,
 				"Not in right state to control OIS: %d",
 				o_ctrl->cam_ois_state);
-			return rc;
+			goto put_pkt;
 		}
 		offset = (uint32_t *)&csl_packet->payload;
 		offset += (csl_packet->cmd_buf_offset / sizeof(uint32_t));
@@ -1257,20 +1273,20 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			cmd_desc, 1);
 		if (rc < 0) {
 			CAM_ERR(CAM_OIS, "OIS pkt parsing failed: %d", rc);
-			return rc;
+			goto put_pkt;
 		}
 
 		rc = cam_ois_apply_settings(o_ctrl, i2c_reg_settings);
 		if (rc < 0) {
 			CAM_ERR(CAM_OIS, "Cannot apply mode settings");
-			return rc;
+			goto put_pkt;
 		}
 
 		rc = delete_request(i2c_reg_settings);
 		if (rc < 0) {
 			CAM_ERR(CAM_OIS,
 				"Fail deleting Mode data: rc: %d", rc);
-			return rc;
+			goto put_pkt;
 		}
 		break;
 #ifdef ENABLE_OIS_EIS
@@ -1280,26 +1296,29 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			CAM_ERR(CAM_OIS,
 					"Not in right state to control OIS: %d",
 					o_ctrl->cam_ois_state);
-			return rc;
+			goto put_pkt;
 		}
 		rc = cam_ois_get_data(o_ctrl, csl_packet);
 		if (rc < 0) {
 			CAM_ERR(CAM_OIS,
 					"Fail ois_get_data: rc: %d", rc);
-			return rc;
+			goto put_pkt;
 		}
 		break;
 #endif
 	default:
 		CAM_ERR(CAM_OIS, "Invalid Opcode: %d",
 			(csl_packet->header.op_code & 0xFFFFFF));
-		return -EINVAL;
+		rc = -EINVAL;
+		goto put_pkt;
 	}
 
 	if (!rc)
-		return rc;
+		goto put_pkt;
 pwr_dwn:
 	cam_ois_power_down(o_ctrl);
+put_pkt:
+	cam_mem_put_cpu_buf(dev_config.packet_handle);
 	return rc;
 }
 

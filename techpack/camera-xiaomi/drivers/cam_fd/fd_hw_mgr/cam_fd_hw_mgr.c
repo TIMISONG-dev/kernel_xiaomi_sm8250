@@ -606,6 +606,13 @@ static int cam_fd_mgr_util_prepare_io_buf_info(int32_t iommu_hdl,
 				rc = cam_mem_get_cpu_buf(
 					io_cfg[i].mem_handle[plane],
 					&cpu_addr[plane], &size);
+				/*
+				 * cpu_addr is only recorded here; it is not
+				 * dereferenced until the frame completes.
+				 */
+				if (!rc)
+					cam_mem_put_cpu_buf(
+						io_cfg[i].mem_handle[plane]);
 				if (rc || ((io_addr[plane] & 0xFFFFFFFF)
 					!= io_addr[plane])) {
 					CAM_ERR(CAM_FD,
@@ -1605,7 +1612,7 @@ static int cam_fd_mgr_hw_prepare_update(void *hw_mgr_priv,
 		hw_mgr->device_iommu.non_secure, -1);
 	if (rc) {
 		CAM_ERR(CAM_FD, "Patch FD packet failed, rc=%d", rc);
-		return rc;
+		goto put_kmd_buf;
 	}
 
 	memset(&prestart_args, 0x0, sizeof(prestart_args));
@@ -1617,7 +1624,7 @@ static int cam_fd_mgr_hw_prepare_update(void *hw_mgr_priv,
 		&prestart_args);
 	if (rc) {
 		CAM_ERR(CAM_FD, "Error in parsing gerneric cmd buffer %d", rc);
-		goto error;
+		goto put_kmd_buf;
 	}
 
 	rc = cam_fd_mgr_util_prepare_io_buf_info(
@@ -1626,11 +1633,12 @@ static int cam_fd_mgr_hw_prepare_update(void *hw_mgr_priv,
 		CAM_FD_MAX_IO_BUFFERS);
 	if (rc) {
 		CAM_ERR(CAM_FD, "Error in prepare IO Buf %d", rc);
-		goto error;
+		goto put_kmd_buf;
 	}
 
 	rc = cam_fd_mgr_util_prepare_hw_update_entries(hw_mgr, prepare,
 		&prestart_args, &kmd_buf);
+	cam_mem_put_cpu_buf(kmd_buf.handle);
 	if (rc) {
 		CAM_ERR(CAM_FD, "Error in hw update entries %d", rc);
 		goto error;
@@ -1660,6 +1668,8 @@ static int cam_fd_mgr_hw_prepare_update(void *hw_mgr_priv,
 	CAM_DBG(CAM_FD, "FramePrepare : Frame[%lld]", frame_req->request_id);
 
 	return 0;
+put_kmd_buf:
+	cam_mem_put_cpu_buf(kmd_buf.handle);
 error:
 	return rc;
 }

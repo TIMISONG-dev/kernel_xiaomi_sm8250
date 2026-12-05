@@ -33,7 +33,9 @@ typedef int (*cam_packet_generic_blob_handler)(void *user_data,
 /**
  * cam_packet_util_get_cmd_mem_addr()
  *
- * @brief                  Get command buffer address
+ * @brief                  Get command buffer address. On success the
+ *                         caller must call cam_mem_put_cpu_buf(handle)
+ *                         once done with the address.
  *
  * @handle:                Command buffer memory handle
  * @buf_addr:              Command buffer cpu mapped address
@@ -75,7 +77,10 @@ int cam_packet_util_validate_cmd_desc(struct cam_cmd_buf_desc *cmd_desc);
 /**
  * cam_packet_util_get_kmd_buffer()
  *
- * @brief                  Get the kmd buffer from the packet command descriptor
+ * @brief                  Get the kmd buffer from the packet command descriptor.
+ *                         On success the caller must call
+ *                         cam_mem_put_cpu_buf(kmd_buf->handle) once done
+ *                         with kmd_buf->cpu_addr.
  *
  * @packet:                Packet data
  * @kmd_buf:               Extracted the KMD buffer information

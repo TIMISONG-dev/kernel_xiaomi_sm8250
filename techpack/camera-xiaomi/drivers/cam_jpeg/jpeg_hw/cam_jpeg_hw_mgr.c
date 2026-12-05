@@ -154,6 +154,7 @@ static int cam_jpeg_mgr_process_irq(void *priv, void *data)
 		CAM_ERR(CAM_JPEG, "Invalid offset: %u cmd buf len: %zu",
 			p_cfg_req->hw_cfg_args.hw_update_entries[
 			CAM_JPEG_PARAM].offset, cmd_buf_len);
+		cam_mem_put_cpu_buf(mem_hdl);
 		return -EINVAL;
 	}
 
@@ -165,6 +166,7 @@ static int cam_jpeg_mgr_process_irq(void *priv, void *data)
 	p_params = (struct cam_jpeg_config_inout_param_info *)cmd_buf_kaddr;
 
 	p_params->output_size = task_data->result_size;
+	cam_mem_put_cpu_buf(mem_hdl);
 	CAM_DBG(CAM_JPEG, "Encoded Size %d", task_data->result_size);
 
 	buf_data.num_handles =
@@ -283,6 +285,8 @@ static int cam_jpeg_insert_cdm_change_base(
 	if (offset % sizeof(uint32_t) || ch_base_len < required_len ||
 	    offset > ch_base_len - required_len) {
 		CAM_ERR(CAM_JPEG, "Not enough buf");
+		cam_mem_put_cpu_buf(
+			config_args->hw_update_entries[CAM_JPEG_CHBASE].handle);
 		return -EINVAL;
 	}
 	CAM_DBG(CAM_JPEG, "iova %pK len %zu offset %d",
@@ -313,6 +317,8 @@ static int cam_jpeg_insert_cdm_change_base(
 	ch_base_iova_addr += size;
 	*ch_base_iova_addr = 0;
 
+	cam_mem_put_cpu_buf(
+		config_args->hw_update_entries[CAM_JPEG_CHBASE].handle);
 	return rc;
 }
 
@@ -789,6 +795,8 @@ static int cam_jpeg_mgr_prepare_hw_update(void *hw_mgr_priv,
 		CAM_ERR(CAM_JPEG, "get kmd buf failed %d", rc);
 		return rc;
 	}
+	/* Only the KMD buffer handle and offsets are used below */
+	cam_mem_put_cpu_buf(kmd_buf.handle);
 	/* fill kmd buf info into 1st hw update entry */
 	prepare_args->hw_update_entries[j].len =
 		(uint32_t)kmd_buf.used_bytes;
