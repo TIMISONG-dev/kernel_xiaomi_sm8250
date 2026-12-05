@@ -577,7 +577,7 @@ int cam_req_mgr_notify_message(struct cam_req_mgr_message *msg,
 	uint32_t id,
 	uint32_t type)
 {
-	struct v4l2_event event;
+	struct v4l2_event event = {0};
 	struct cam_req_mgr_message *ev_header;
 
 	if (!msg)
