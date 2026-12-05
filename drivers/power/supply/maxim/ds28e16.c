@@ -779,7 +779,6 @@ int DS28E16_cmd_computeReadPageAuthentication(int anon, int pg,
 	int write_len = 0;
 	int read_len = 33;
 	int len_byte = 35;
-	int i;
 
 	last_result_byte = RESULT_FAIL_NONE;
 
@@ -793,10 +792,6 @@ int DS28E16_cmd_computeReadPageAuthentication(int anon, int pg,
 	write_buf[write_len++] = 0x02; // Fixed Parameter
 	memcpy(&write_buf[write_len], challenge, 32); // Challenge
 	write_len += 32;
-
-	ds_dbg("computeReadPageAuthen:\n");
-	for (i = 0; i < 35; i++)
-		ds_dbg("write_buf[%d] = %02x ", i, write_buf[i]);
 
 	if (DS28E16_standard_cmd_flow(write_buf, DELAY_DS28E16_EE_WRITE,
 				      read_buf, &read_len, write_len)) {
@@ -831,7 +826,6 @@ int DS28E16_cmd_computeS_Secret(int anon, int bdconst, int pg,
 	int read_len = 1;
 	int len_byte = 35;
 	int param = pg & 0x03;
-	int i;
 
 	last_result_byte = RESULT_FAIL_NONE;
 
@@ -848,10 +842,6 @@ int DS28E16_cmd_computeS_Secret(int anon, int bdconst, int pg,
 	write_buf[write_len++] = 0x08; // Fixed Parameter
 	memcpy(&write_buf[write_len], partial, 32); // Partial Secret
 	write_len += 32;
-
-	ds_dbg("computeS_Secret:\n");
-	for (i = 0; i < 35; i++)
-		ds_dbg("write_buf[%d] = %02x ", i, write_buf[i]);
 
 	if (DS28E16_standard_cmd_flow(write_buf, DELAY_DS28E16_EE_WRITE,
 				      read_buf, &read_len, write_len)) {
@@ -871,7 +861,6 @@ int AuthenticateDS28E16(int anon, int bdconst, int S_Secret_PageNum,
 	unsigned char Challenge[32];
 	unsigned char status_chip[16];
 	unsigned char MAC_Computer_Datainput[128];
-	int i = 0;
 	int msg_len = 0;
 	unsigned char flag = DS_FALSE;
 
@@ -910,18 +899,6 @@ int AuthenticateDS28E16(int anon, int bdconst, int S_Secret_PageNum,
 
 	ds_dbg("%02x %02x %02x %02x", anon, bdconst, S_Secret_PageNum, PageNum);
 
-	ds_dbg("Seeds:\n");
-	for (i = 0; i < 32; i++)
-		ds_dbg("Secret_Seeds[%d] = %02x ", i, Secret_Seeds[i]);
-
-	ds_dbg("Challenge:\n");
-	for (i = 0; i < 32; i++)
-		ds_dbg("Challenge[%d] = %02x ", i, Challenge[i]);
-
-	ds_dbg("MAC_Read_Value:\n");
-	for (i = 0; i < 32; i++)
-		ds_dbg("MAC_Read_Value[%d] = %02x ", i, MAC_Read_Value[i]);
-
 	// read the page data
 	flag = ds28el16_get_page_data_retry(PageNum, PageData);
 	if (flag != DS_TRUE) {
@@ -958,15 +935,6 @@ int AuthenticateDS28E16(int anon, int bdconst, int S_Secret_PageNum,
 
 	// calculate the MAC
 	sha3_256_hmac(S_Secret, 32, MAC_Computer_Datainput, msg_len, CAL_MAC);
-
-	ds_dbg("host data:\n");
-	for (i = 0; i < 80; i++)
-		ds_dbg("MAC_Computer_Datainput[%d] = %02x ", i,
-		       MAC_Computer_Datainput[i]);
-
-	ds_dbg("host mac:\n");
-	for (i = 0; i < 32; i++)
-		ds_dbg("CAL_MAC[%d] = %02x ", i, CAL_MAC[i]);
 
 	if (crypto_memneq(CAL_MAC, MAC_Read_Value, sizeof(CAL_MAC))) {
 		flag_mi_auth_result = 1;
