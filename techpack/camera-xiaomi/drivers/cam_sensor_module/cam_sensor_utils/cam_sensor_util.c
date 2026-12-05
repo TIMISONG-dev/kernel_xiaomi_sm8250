@@ -284,6 +284,7 @@ int cam_sensor_i2c_command_parser(
 	struct cam_cmd_buf_desc   *cmd_desc,
 	int32_t num_cmd_buffers)
 {
+	int32_t cmd_hdl;
 	int16_t                   rc = 0, i = 0;
 	size_t                    len_of_buff = 0;
 	uintptr_t                  generic_ptr;
@@ -309,7 +310,8 @@ int cam_sensor_i2c_command_parser(
 		if (!cmd_desc[i].length)
 			continue;
 
-		rc = cam_mem_get_cpu_buf(cmd_desc[i].mem_handle,
+		cmd_hdl = cmd_desc[i].mem_handle;
+		rc = cam_mem_get_cpu_buf(cmd_hdl,
 			&generic_ptr, &len_of_buff);
 		if (rc < 0) {
 			CAM_ERR(CAM_SENSOR,
@@ -502,14 +504,14 @@ int cam_sensor_i2c_command_parser(
 			}
 		}
 		i2c_reg_settings->is_settings_valid = 1;
-		cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+		cam_mem_put_cpu_buf(cmd_hdl);
 	}
 
 	return rc;
 
 end:
 	/* Only reached with cmd_desc[i] still held */
-	cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+	cam_mem_put_cpu_buf(cmd_hdl);
 	return rc;
 }
 
