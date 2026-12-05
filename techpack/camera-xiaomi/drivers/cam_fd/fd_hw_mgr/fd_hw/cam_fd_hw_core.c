@@ -6,6 +6,7 @@
 #include "cam_fd_hw_core.h"
 #include "cam_fd_hw_soc.h"
 #include "cam_trace.h"
+#include "cam_mem_mgr_api.h"
 
 #define CAM_FD_REG_VAL_PAIR_SIZE 256
 
@@ -194,8 +195,10 @@ static int cam_fd_hw_util_processcmd_prestart(struct cam_hw_info *fd_hw,
 	req_private->ctx_hw_private = prestart_args->ctx_hw_private;
 	req_private->request_id = prestart_args->request_id;
 	req_private->get_raw_results = prestart_args->get_raw_results;
-	req_private->fd_results = NULL;
-	req_private->raw_results = NULL;
+	req_private->fd_results_hdl = 0;
+	req_private->fd_results_offset = 0;
+	req_private->raw_results_hdl = 0;
+	req_private->raw_results_offset = 0;
 
 	/* Start preparing CDM register values that KMD has to insert */
 	num_cmds = cam_fd_cdm_write_reg_val_pair(reg_val_pair, num_cmds,
@@ -264,12 +267,18 @@ static int cam_fd_hw_util_processcmd_prestart(struct cam_hw_info *fd_hw,
 				return -EINVAL;
 			}
 
-			req_private->fd_results =
-				(struct cam_fd_results *)io_buf->cpu_addr[0];
+			/*
+			 * Only record the buffer here: userspace may release
+			 * it before the frame completes, so the frame done
+			 * handler looks it up again before writing to it.
+			 */
+			req_private->fd_results_hdl =
+				io_buf->io_cfg->mem_handle[0];
+			req_private->fd_results_offset =
+				io_buf->io_cfg->offsets[0];
 
 			face_results_offset =
-				(uint8_t *)&req_private->fd_results->faces[0] -
-				(uint8_t *)req_private->fd_results;
+				offsetof(struct cam_fd_results, faces);
 
 			if (hw_static_info->ro_mode_supported) {
 				if ((num_cmds + 4) > CAM_FD_REG_VAL_PAIR_SIZE) {
@@ -312,8 +321,10 @@ static int cam_fd_hw_util_processcmd_prestart(struct cam_hw_info *fd_hw,
 				return -EINVAL;
 			}
 
-			req_private->raw_results =
-				(uint32_t *)io_buf->cpu_addr[0];
+			req_private->raw_results_hdl =
+				io_buf->io_cfg->mem_handle[0];
+			req_private->raw_results_offset =
+				io_buf->io_cfg->offsets[0];
 			break;
 		}
 		case CAM_FD_OUTPUT_PORT_ID_WORK_BUFFER: {
@@ -339,9 +350,9 @@ static int cam_fd_hw_util_processcmd_prestart(struct cam_hw_info *fd_hw,
 		}
 	}
 
-	if (!req_private->fd_results || !work_buffer_configured) {
-		CAM_ERR(CAM_FD, "Invalid IO Buffers results=%pK work=%d",
-			req_private->fd_results, work_buffer_configured);
+	if (!req_private->fd_results_hdl || !work_buffer_configured) {
+		CAM_ERR(CAM_FD, "Invalid IO Buffers results=0x%x work=%d",
+			req_private->fd_results_hdl, work_buffer_configured);
 		return -EINVAL;
 	}
 
@@ -409,16 +420,46 @@ static int cam_fd_hw_util_processcmd_prestart(struct cam_hw_info *fd_hw,
 	return 0;
 }
 
+/*
+ * Look up a results buffer recorded at prestart and check that it can hold
+ * @required bytes at @offset. On success the kernel mapping is held and must
+ * be released with cam_mem_put_cpu_buf().
+ */
+static int cam_fd_hw_util_get_results_buf(int32_t hdl, uint32_t offset,
+	size_t required, uint32_t **buf)
+{
+	uintptr_t cpu_addr;
+	size_t len;
+	int rc;
+
+	rc = cam_mem_get_cpu_buf(hdl, &cpu_addr, &len);
+	if (rc) {
+		CAM_ERR(CAM_FD, "Results buffer 0x%x unavailable %d", hdl, rc);
+		return rc;
+	}
+
+	if ((offset >= len) || ((len - offset) < required)) {
+		CAM_ERR(CAM_FD, "Invalid results buffer 0x%x %u %zu %zu",
+			hdl, offset, len, required);
+		cam_mem_put_cpu_buf(hdl);
+		return -EINVAL;
+	}
+
+	*buf = (uint32_t *)(cpu_addr + offset);
+	return 0;
+}
+
 static int cam_fd_hw_util_processcmd_frame_done(struct cam_hw_info *fd_hw,
 	struct cam_fd_hw_frame_done_args *frame_done_args)
 {
 	struct cam_fd_core *fd_core = (struct cam_fd_core *)fd_hw->core_info;
 	struct cam_fd_hw_static_info *hw_static_info = fd_core->hw_static_info;
 	struct cam_fd_hw_req_private *req_private;
+	struct cam_fd_results *fd_results;
 	uint32_t base, face_cnt;
 	uint32_t *buffer;
 	unsigned long flags;
-	int i;
+	int i, rc;
 
 	mutex_lock(&fd_hw->hw_mutex);
 	spin_lock_irqsave(&fd_core->spin_lock, flags);
@@ -437,6 +478,15 @@ static int cam_fd_hw_util_processcmd_frame_done(struct cam_hw_info *fd_hw,
 	req_private = fd_core->hw_req_private;
 	spin_unlock_irqrestore(&fd_core->spin_lock, flags);
 
+	rc = cam_fd_hw_util_get_results_buf(req_private->fd_results_hdl,
+		req_private->fd_results_offset,
+		offsetof(struct cam_fd_results, face_count) +
+		sizeof(fd_results->face_count), &buffer);
+	if (rc)
+		goto end;
+
+	fd_results = (struct cam_fd_results *)buffer;
+
 	/*
 	 * Copy the register value as is into output buffers.
 	 * Wehter we are copying the output data by reading registers or
@@ -444,11 +494,11 @@ static int cam_fd_hw_util_processcmd_frame_done(struct cam_hw_info *fd_hw,
 	 * In case HW supports writing face count value directly into
 	 * DDR memory in future, these values should match.
 	 */
-	req_private->fd_results->face_count =
+	fd_results->face_count =
 		cam_fd_soc_register_read(&fd_hw->soc_info, CAM_FD_REG_CORE,
 		hw_static_info->core_regs.result_cnt);
 
-	face_cnt = req_private->fd_results->face_count & 0x3F;
+	face_cnt = fd_results->face_count & 0x3F;
 
 	if (face_cnt > hw_static_info->results.max_faces) {
 		CAM_WARN(CAM_FD, "Face count greater than max %d %d",
@@ -469,7 +519,7 @@ static int cam_fd_hw_util_processcmd_frame_done(struct cam_hw_info *fd_hw,
 	 */
 	if (!req_private->ro_mode_enabled ||
 		hw_static_info->enable_errata_wa.ro_mode_results_invalid) {
-		buffer = (uint32_t *)&req_private->fd_results->faces[0];
+		buffer = (uint32_t *)&fd_results->faces[0];
 		base = hw_static_info->core_regs.results_reg_base;
 
 		/*
@@ -491,10 +541,19 @@ static int cam_fd_hw_util_processcmd_frame_done(struct cam_hw_info *fd_hw,
 		}
 	}
 
+	cam_mem_put_cpu_buf(req_private->fd_results_hdl);
+
 	if (req_private->get_raw_results &&
-		req_private->raw_results &&
+		req_private->raw_results_hdl &&
 		hw_static_info->results.raw_results_available) {
-		buffer = req_private->raw_results;
+		rc = cam_fd_hw_util_get_results_buf(
+			req_private->raw_results_hdl,
+			req_private->raw_results_offset,
+			hw_static_info->results.raw_results_entries *
+			sizeof(uint32_t), &buffer);
+		if (rc)
+			goto end;
+
 		base = hw_static_info->core_regs.raw_results_reg_base;
 
 		for (i = 0;
@@ -505,15 +564,18 @@ static int cam_fd_hw_util_processcmd_frame_done(struct cam_hw_info *fd_hw,
 			CAM_DBG(CAM_FD, "RawData[%d] : 0x%x", i, *buffer);
 			buffer++;
 		}
+
+		cam_mem_put_cpu_buf(req_private->raw_results_hdl);
 	}
 
+end:
 	spin_lock_irqsave(&fd_core->spin_lock, flags);
 	fd_core->hw_req_private = NULL;
 	fd_core->core_state = CAM_FD_CORE_STATE_IDLE;
 	spin_unlock_irqrestore(&fd_core->spin_lock, flags);
 	mutex_unlock(&fd_hw->hw_mutex);
 
-	return 0;
+	return rc;
 }
 
 irqreturn_t cam_fd_hw_irq(int irq_num, void *data)
