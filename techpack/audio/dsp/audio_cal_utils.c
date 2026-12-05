@@ -1002,6 +1002,14 @@ int cal_utils_set_cal(size_t data_size, void *data,
 		goto done;
 	}
 
+	if (basic_data->cal_data.cal_size < 0) {
+		pr_err("%s: cal_type %d, cal_size %d is invalid!\n",
+			__func__, cal_type->info.reg.cal_type,
+			basic_data->cal_data.cal_size);
+		ret = -EINVAL;
+		goto done;
+	}
+
 	mutex_lock(&cal_type->lock);
 	cal_block = get_matching_cal_block(
 		cal_type,
@@ -1025,6 +1033,17 @@ int cal_utils_set_cal(size_t data_size, void *data,
 				goto err;
 			}
 		}
+	}
+
+	if (cal_block->map_data.dma_buf != NULL &&
+		(size_t)basic_data->cal_data.cal_size >
+		cal_block->map_data.map_size) {
+		pr_err("%s: cal_type %d, cal_size %d exceeds map size %zd!\n",
+			__func__, cal_type->info.reg.cal_type,
+			basic_data->cal_data.cal_size,
+			cal_block->map_data.map_size);
+		ret = -EINVAL;
+		goto err;
 	}
 
 	ret = map_memory(cal_type, cal_block);
