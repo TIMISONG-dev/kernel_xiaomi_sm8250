@@ -7,6 +7,8 @@
 #define _CAM_MEM_MGR_H_
 
 #include <linux/mutex.h>
+#include <linux/spinlock.h>
+#include <linux/workqueue.h>
 #include <linux/dma-buf.h>
 #include <media/cam_req_mgr.h>
 #include "cam_mem_mgr_api.h"
@@ -41,6 +43,11 @@ enum cam_smmu_mapping_client {
  * @kmdvaddr:    Kernel virtual address
  * @active:      state of the buffer
  * @is_imported: Flag indicating if buffer is imported from an FD in user space
+ * @cpu_refs:    number of kernel users of kmdvaddr, protected by cpu_lock
+ * @cpu_unmap_pending: buffer was released while kernel users held kmdvaddr;
+ *               the kernel mapping and slot are freed by the last user
+ * @cpu_dma_buf: dma_buf reference kept for a pending kernel unmap
+ * @cpu_kvaddr:  kernel mapping to unmap once cpu_refs drops to zero
  */
 struct cam_mem_buf_queue {
 	struct dma_buf *dma_buf;
@@ -56,18 +63,26 @@ struct cam_mem_buf_queue {
 	uintptr_t kmdvaddr;
 	bool active;
 	bool is_imported;
+	uint32_t cpu_refs;
+	bool cpu_unmap_pending;
+	struct dma_buf *cpu_dma_buf;
+	uintptr_t cpu_kvaddr;
 };
 
 /**
  * struct cam_mem_table
  *
  * @m_lock: mutex lock for table
+ * @cpu_lock: protects kernel mapping lookups and their reference counts
+ * @cpu_unmap_work: frees kernel mappings whose last user has gone
  * @bitmap: bitmap of the mem mgr utility
  * @bits: max bits of the utility
  * @bufq: array of buffers
  */
 struct cam_mem_table {
 	struct mutex m_lock;
+	spinlock_t cpu_lock;
+	struct work_struct cpu_unmap_work;
 	void *bitmap;
 	size_t bits;
 	struct cam_mem_buf_queue bufq[CAM_MEM_BUFQ_MAX];

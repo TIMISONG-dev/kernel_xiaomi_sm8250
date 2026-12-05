@@ -79,7 +79,9 @@ int cam_mem_get_io_buf(int32_t buf_handle, int32_t mmu_handle,
 
 /**
  * @brief: This indicates begin of CPU access.
- *         Also returns CPU address information about DMA buffer
+ *         Also returns CPU address information about DMA buffer.
+ *         On success the buffer stays mapped until the caller drops the
+ *         reference with cam_mem_put_cpu_buf().
  *
  * @buf_handle: Handle for the buffer
  * @vaddr_ptr : pointer to kernel virtual address
@@ -89,6 +91,15 @@ int cam_mem_get_io_buf(int32_t buf_handle, int32_t mmu_handle,
  */
 int cam_mem_get_cpu_buf(int32_t buf_handle, uintptr_t *vaddr_ptr,
 	size_t *len);
+
+/**
+ * @brief: This indicates end of CPU access.
+ *         Drops the reference taken by a successful cam_mem_get_cpu_buf().
+ *         The kernel address must not be used after this call.
+ *
+ * @buf_handle: Handle for the buffer
+ */
+void cam_mem_put_cpu_buf(int32_t buf_handle);
 
 static inline bool cam_mem_is_secure_buf(int32_t buf_handle)
 {
