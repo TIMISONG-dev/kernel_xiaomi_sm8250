@@ -71,6 +71,8 @@ struct intf_params {
  * @io_master_info: Information about the communication master
  * @sensor_state: Sensor states
  * @is_probe_succeed: Probe succeeded or not
+ * @probed_slave_addr: I/O endpoint that passed sensor ID validation
+ * @reg_owner_tgid: Thread group that acquired raw register access
  * @id: Cell Index
  * @of_node: Of node ptr
  * @v4l2_dev_str: V4L2 device structure
@@ -97,6 +99,8 @@ struct cam_sensor_ctrl_t {
 	struct camera_io_master io_master_info;
 	enum cam_sensor_state_t sensor_state;
 	uint8_t is_probe_succeed;
+	uint16_t probed_slave_addr;
+	struct pid *reg_owner_tgid;
 	uint32_t id;
 	struct device_node *of_node;
 	struct cam_subdev v4l2_dev_str;
