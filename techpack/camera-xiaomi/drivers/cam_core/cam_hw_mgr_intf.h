@@ -163,9 +163,14 @@ struct cam_hw_stop_args {
 /**
  * struct cam_hw_mgr_dump_pf_data - page fault debug data
  *
- * packet:     pointer to packet
+ * packet_handle: Memory handle of the buffer holding the packet
+ * packet_offset: Offset of the packet within that buffer
+ * packet:        Pointer to the packet; only valid for the duration of a
+ *                CAM_HW_MGR_CMD_DUMP_PF_INFO call, never stored in a request
  */
 struct cam_hw_mgr_dump_pf_data {
+	int32_t  packet_handle;
+	uint64_t packet_offset;
 	void    *packet;
 };
 

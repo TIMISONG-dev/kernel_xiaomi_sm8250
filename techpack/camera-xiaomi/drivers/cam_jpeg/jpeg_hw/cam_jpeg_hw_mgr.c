@@ -758,8 +758,6 @@ static int cam_jpeg_mgr_prepare_hw_update(void *hw_mgr_priv,
 	CAM_DBG(CAM_JPEG, "packet = %pK io_cfg_ptr = %pK size = %lu",
 		(void *)packet, (void *)io_cfg_ptr,
 		sizeof(struct cam_buf_io_cfg));
-	prepare_args->pf_data->packet = packet;
-
 	prepare_args->num_out_map_entries = 0;
 
 	for (i = 0, j = 0, k = 0; i < packet->num_io_configs; i++) {

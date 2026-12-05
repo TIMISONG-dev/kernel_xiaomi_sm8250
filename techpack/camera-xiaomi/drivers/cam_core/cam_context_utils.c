@@ -14,6 +14,7 @@
 #include "cam_context_utils.h"
 #include "cam_mem_mgr.h"
 #include "cam_node.h"
+#include "cam_packet_util.h"
 #include "cam_req_mgr_util.h"
 #include "cam_sync_api.h"
 #include "cam_trace.h"
@@ -433,6 +434,8 @@ int32_t cam_context_prepare_dev_to_hw(struct cam_context *ctx,
 	req->request_id = packet->header.request_id;
 	req->status = 1;
 	req->req_priv = cfg.priv;
+	req->pf_data.packet_handle = (int32_t)cmd->packet_handle;
+	req->pf_data.packet_offset = cmd->offset;
 
 	for (i = 0; i < req->num_out_map_entries; i++) {
 		rc = cam_sync_get_obj_ref(req->out_map_entries[i].sync_id);
@@ -989,14 +992,17 @@ end:
 }
 
 int32_t cam_context_dump_pf_info_to_hw(struct cam_context *ctx,
-	struct cam_packet *packet, unsigned long iova, uint32_t buf_info,
-	bool *mem_found)
+	struct cam_hw_mgr_dump_pf_data *pf_data, unsigned long iova,
+	uint32_t buf_info, bool *mem_found)
 {
 	int rc = 0;
 	struct cam_hw_cmd_args cmd_args;
+	struct cam_packet *packet;
+	uintptr_t packet_addr;
+	size_t len;
 
-	if (!ctx) {
-		CAM_ERR(CAM_CTXT, "Invalid input params %pK ", ctx);
+	if (!ctx || !pf_data) {
+		CAM_ERR(CAM_CTXT, "Invalid input params %pK %pK", ctx, pf_data);
 		rc = -EINVAL;
 		goto end;
 	}
@@ -1008,17 +1014,51 @@ int32_t cam_context_dump_pf_info_to_hw(struct cam_context *ctx,
 		goto end;
 	}
 
-	if (ctx->hw_mgr_intf->hw_cmd) {
-		cmd_args.ctxt_to_hw_map = ctx->ctxt_to_hw_map;
-		cmd_args.cmd_type = CAM_HW_MGR_CMD_DUMP_PF_INFO;
-		cmd_args.u.pf_args.pf_data.packet = packet;
-		cmd_args.u.pf_args.iova = iova;
-		cmd_args.u.pf_args.buf_info = buf_info;
-		cmd_args.u.pf_args.mem_found = mem_found;
-		ctx->hw_mgr_intf->hw_cmd(ctx->hw_mgr_intf->hw_mgr_priv,
-			&cmd_args);
+	if (!ctx->hw_mgr_intf->hw_cmd)
+		goto end;
+
+	/*
+	 * The packet buffer may have been released by userspace since the
+	 * request was prepared, so look it up again and hold the mapping
+	 * while the hardware manager walks it.
+	 */
+	rc = cam_mem_get_cpu_buf(pf_data->packet_handle, &packet_addr, &len);
+	if (rc) {
+		CAM_ERR(CAM_CTXT, "[%s][%d] Packet buffer 0x%x unavailable",
+			ctx->dev_name, ctx->ctx_id, pf_data->packet_handle);
+		goto end;
 	}
 
+	if ((len < sizeof(struct cam_packet)) ||
+		(pf_data->packet_offset >= len - sizeof(struct cam_packet))) {
+		CAM_ERR(CAM_CTXT, "[%s][%d] Invalid packet offset %llu len %zu",
+			ctx->dev_name, ctx->ctx_id, pf_data->packet_offset, len);
+		rc = -EINVAL;
+		goto put_cpu_buf;
+	}
+
+	packet = (struct cam_packet *)(packet_addr +
+		(uint32_t)pf_data->packet_offset);
+	rc = cam_packet_util_validate_packet(packet,
+		len - (size_t)pf_data->packet_offset);
+	if (rc) {
+		CAM_ERR(CAM_CTXT, "[%s][%d] Invalid packet",
+			ctx->dev_name, ctx->ctx_id);
+		goto put_cpu_buf;
+	}
+
+	cmd_args.ctxt_to_hw_map = ctx->ctxt_to_hw_map;
+	cmd_args.cmd_type = CAM_HW_MGR_CMD_DUMP_PF_INFO;
+	cmd_args.u.pf_args.pf_data = *pf_data;
+	cmd_args.u.pf_args.pf_data.packet = packet;
+	cmd_args.u.pf_args.iova = iova;
+	cmd_args.u.pf_args.buf_info = buf_info;
+	cmd_args.u.pf_args.mem_found = mem_found;
+	ctx->hw_mgr_intf->hw_cmd(ctx->hw_mgr_intf->hw_mgr_priv,
+		&cmd_args);
+
+put_cpu_buf:
+	cam_mem_put_cpu_buf(pf_data->packet_handle);
 end:
 	return rc;
 }

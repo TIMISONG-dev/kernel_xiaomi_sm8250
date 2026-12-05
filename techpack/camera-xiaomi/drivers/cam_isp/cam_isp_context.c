@@ -3074,6 +3074,8 @@ static int __cam_isp_ctx_config_dev_in_top_state(
 	req_isp->num_fence_map_in = cfg.num_in_map_entries;
 	req_isp->num_acked = 0;
 	req_isp->bubble_detected = false;
+	req->pf_data.packet_handle = (int32_t)cmd->packet_handle;
+	req->pf_data.packet_offset = cmd->offset;
 
 	for (i = 0; i < req_isp->num_fence_map_out; i++) {
 		rc = cam_sync_get_obj_ref(req_isp->fence_map_out[i].sync_id);
@@ -4291,7 +4293,7 @@ static int cam_isp_context_dump_active_request(void *data, unsigned long iova,
 		pf_dbg_entry = &(req->pf_data);
 		CAM_INFO(CAM_ISP, "req_id : %lld ", req->request_id);
 
-		rc = cam_context_dump_pf_info_to_hw(ctx, pf_dbg_entry->packet,
+		rc = cam_context_dump_pf_info_to_hw(ctx, pf_dbg_entry,
 			iova, buf_info, &mem_found);
 		if (rc)
 			CAM_ERR(CAM_ISP, "Failed to dump pf info");
@@ -4309,7 +4311,7 @@ static int cam_isp_context_dump_active_request(void *data, unsigned long iova,
 		pf_dbg_entry = &(req->pf_data);
 		CAM_INFO(CAM_ISP, "req_id : %lld ", req->request_id);
 
-		rc = cam_context_dump_pf_info_to_hw(ctx, pf_dbg_entry->packet,
+		rc = cam_context_dump_pf_info_to_hw(ctx, pf_dbg_entry,
 			iova, buf_info, &mem_found);
 		if (rc)
 			CAM_ERR(CAM_ISP, "Failed to dump pf info");
@@ -4337,7 +4339,7 @@ static int cam_isp_context_dump_active_request(void *data, unsigned long iova,
 		pf_dbg_entry = &(req->pf_data);
 		CAM_INFO(CAM_ISP, "req_id : %lld ", req->request_id);
 
-		rc = cam_context_dump_pf_info_to_hw(ctx, pf_dbg_entry->packet,
+		rc = cam_context_dump_pf_info_to_hw(ctx, pf_dbg_entry,
 			iova, buf_info, &mem_found);
 		if (rc)
 			CAM_ERR(CAM_ISP, "Failed to dump pf info");

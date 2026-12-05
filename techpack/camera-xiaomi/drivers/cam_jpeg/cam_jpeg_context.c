@@ -41,7 +41,7 @@ static int cam_jpeg_context_dump_active_request(void *data, unsigned long iova,
 		pf_dbg_entry = &(req->pf_data);
 		CAM_INFO(CAM_JPEG, "req_id : %lld ", req->request_id);
 
-		rc = cam_context_dump_pf_info_to_hw(ctx, pf_dbg_entry->packet,
+		rc = cam_context_dump_pf_info_to_hw(ctx, pf_dbg_entry,
 			iova, buf_info, &b_mem_found);
 		if (rc)
 			CAM_ERR(CAM_JPEG, "Failed to dump pf info");
