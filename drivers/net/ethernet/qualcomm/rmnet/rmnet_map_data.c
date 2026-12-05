@@ -975,7 +975,8 @@ static bool rmnet_map_validate_csum(struct sk_buff *skb,
  */
 static void rmnet_map_segment_coal_skb(struct sk_buff *coal_skb,
 				       u64 nlo_err_mask,
-				       struct sk_buff_head *list)
+				       struct sk_buff_head *list,
+				       u16 frame_len)
 {
 	struct iphdr *iph;
 	struct rmnet_priv *priv = netdev_priv(coal_skb->dev);
@@ -995,7 +996,16 @@ static void rmnet_map_segment_coal_skb(struct sk_buff *coal_skb,
 		   rmnet_map_data_ptr(coal_skb);
 	pskb_pull(coal_skb, sizeof(*coal_hdr));
 
+	/* The MAP length still counts the coalescing header pulled above. */
+	frame_len = frame_len > sizeof(*coal_hdr) ?
+		    frame_len - sizeof(*coal_hdr) : 0;
+	frame_len = min_t(u32, frame_len, coal_skb->len);
+
 	iph = (struct iphdr *)rmnet_map_data_ptr(coal_skb);
+	if (frame_len < sizeof(*iph)) {
+		priv->stats.coal.coal_ip_invalid++;
+		return;
+	}
 
 	if (iph->version == 4) {
 		coal_meta.ip_proto = 4;
@@ -1008,12 +1018,19 @@ static void rmnet_map_segment_coal_skb(struct sk_buff *coal_skb,
 			gro = false;
 	} else if (iph->version == 6) {
 		struct ipv6hdr *ip6h = (struct ipv6hdr *)iph;
+		int ip_len;
 		__be16 frag_off;
-		u8 protocol = ip6h->nexthdr;
+		u8 protocol;
 
+		if (frame_len < sizeof(*ip6h)) {
+			priv->stats.coal.coal_ip_invalid++;
+			return;
+		}
+
+		protocol = ip6h->nexthdr;
 		coal_meta.ip_proto = 6;
-		coal_meta.ip_len = ipv6_skip_exthdr(coal_skb, sizeof(*ip6h),
-						    &protocol, &frag_off);
+		ip_len = ipv6_skip_exthdr(coal_skb, sizeof(*ip6h), &protocol,
+					   &frag_off);
 		coal_meta.trans_proto = protocol;
 		coal_meta.ip_header = ip6h;
 
@@ -1021,10 +1038,13 @@ static void rmnet_map_segment_coal_skb(struct sk_buff *coal_skb,
 		 * (which should technically not be possible, if the HW
 		 * works as intended...), bail.
 		 */
-		if (coal_meta.ip_len < 0 || frag_off) {
+		if (ip_len < 0 || frag_off) {
 			priv->stats.coal.coal_ip_invalid++;
 			return;
-		} else if (coal_meta.ip_len > sizeof(*ip6h)) {
+		}
+
+		coal_meta.ip_len = (u16)ip_len;
+		if (coal_meta.ip_len > sizeof(*ip6h)) {
 			/* Don't allow coalescing of any packets with IPv6
 			 * extension headers.
 			 */
@@ -1034,15 +1054,39 @@ static void rmnet_map_segment_coal_skb(struct sk_buff *coal_skb,
 		priv->stats.coal.coal_ip_invalid++;
 		return;
 	}
+	if (!rmnet_map_validate_header_lengths(coal_meta.ip_proto,
+					       coal_meta.ip_len, 0, 0,
+					       frame_len)) {
+		priv->stats.coal.coal_ip_invalid++;
+		return;
+	}
 
 	if (coal_meta.trans_proto == IPPROTO_TCP) {
 		struct tcphdr *th;
+
+		if (!rmnet_map_validate_header_lengths(coal_meta.ip_proto,
+						       coal_meta.ip_len,
+						       coal_meta.trans_proto,
+						       sizeof(*th),
+						       frame_len)) {
+			priv->stats.coal.coal_trans_invalid++;
+			return;
+		}
 
 		th = (struct tcphdr *)((u8 *)iph + coal_meta.ip_len);
 		coal_meta.trans_len = th->doff * 4;
 		coal_meta.trans_header = th;
 	} else if (coal_meta.trans_proto == IPPROTO_UDP) {
 		struct udphdr *uh;
+
+		if (!rmnet_map_validate_header_lengths(coal_meta.ip_proto,
+						       coal_meta.ip_len,
+						       coal_meta.trans_proto,
+						       sizeof(*uh),
+						       frame_len)) {
+			priv->stats.coal.coal_trans_invalid++;
+			return;
+		}
 
 		uh = (struct udphdr *)((u8 *)iph + coal_meta.ip_len);
 		coal_meta.trans_len = sizeof(*uh);
@@ -1051,6 +1095,16 @@ static void rmnet_map_segment_coal_skb(struct sk_buff *coal_skb,
 		if (coal_meta.ip_proto == 4 && !uh->check)
 			zero_csum = true;
 	} else {
+		priv->stats.coal.coal_trans_invalid++;
+		return;
+	}
+
+	if (!rmnet_map_validate_coal_packet_lengths(coal_hdr,
+						     coal_meta.ip_proto,
+						     coal_meta.ip_len,
+						     coal_meta.trans_proto,
+						     coal_meta.trans_len,
+						     frame_len)) {
 		priv->stats.coal.coal_trans_invalid++;
 		return;
 	}
@@ -1256,7 +1310,7 @@ int rmnet_map_process_next_hdr_packet(struct sk_buff *skb,
 		if (rc)
 			return rc;
 
-		rmnet_map_segment_coal_skb(skb, nlo_err_mask, list);
+		rmnet_map_segment_coal_skb(skb, nlo_err_mask, list, len);
 		if (skb_peek(list) != skb)
 			consume_skb(skb);
 		break;

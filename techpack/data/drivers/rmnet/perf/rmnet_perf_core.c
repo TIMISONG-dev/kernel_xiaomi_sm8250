@@ -614,6 +614,9 @@ static bool rmnet_perf_core_dissect_pkt(unsigned char *payload,
 	u16 ip_pkt_len = 0;
 
 	payload += offset;
+	if (pkt_len < sizeof(struct iphdr))
+		return true;
+
 	pkt_info->ip_proto = (*payload & 0xF0) >> 4;
 	/* Set inital IP packet length based on descriptor size if this packet
 	 * has already been segmented for any reason, as the IP header will
@@ -631,6 +634,12 @@ static bool rmnet_perf_core_dissect_pkt(unsigned char *payload,
 
 		iph = (struct iphdr *)payload;
 		pkt_info->ip_hdr.v4hdr = iph;
+		pkt_info->ip_len = iph->ihl * 4;
+		pkt_info->trans_proto = iph->protocol;
+		if (!rmnet_map_validate_header_lengths(pkt_info->ip_proto,
+						       pkt_info->ip_len, 0, 0,
+						       pkt_len))
+			return true;
 
 		/* Pass off frags immediately */
 		if (iph->frag_off & htons(IP_MF | IP_OFFSET)) {
@@ -642,9 +651,6 @@ static bool rmnet_perf_core_dissect_pkt(unsigned char *payload,
 			ip_pkt_len = ntohs(iph->tot_len);
 
 		mismatch = pkt_len != ip_pkt_len;
-		pkt_info->ip_len = iph->ihl * 4;
-		pkt_info->trans_proto = iph->protocol;
-
 		if (!rmnet_perf_core_is_deag_mode()) {
 			pkt_info->frag_desc->hdrs_valid = 1;
 			pkt_info->frag_desc->ip_proto = 4;
@@ -657,6 +663,9 @@ static bool rmnet_perf_core_dissect_pkt(unsigned char *payload,
 		int len;
 		__be16 frag_off;
 		u8 protocol;
+
+		if (pkt_len < sizeof(*ip6h))
+			return true;
 
 		ip6h = (struct ipv6hdr *)payload;
 		pkt_info->ip_hdr.v6hdr = ip6h;
@@ -681,15 +690,27 @@ static bool rmnet_perf_core_dissect_pkt(unsigned char *payload,
 
 		/* Returned length will include the offset value */
 		len -= offset;
+		pkt_info->ip_len = (u16)len;
+		pkt_info->trans_proto = protocol;
+		if (!rmnet_map_validate_header_lengths(pkt_info->ip_proto,
+						       pkt_info->ip_len, 0, 0,
+						       pkt_len))
+			return true;
 
 		/* Pass off frags immediately */
 		if (frag_off) {
 			/* Add in frag header length for non-first frags.
 			 * ipv6_skip_exthdr() doesn't do that for you.
 			 */
-			if (protocol == NEXTHDR_FRAGMENT)
+			if (protocol == NEXTHDR_FRAGMENT) {
 				len += sizeof(struct frag_hdr);
-			pkt_info->ip_len = (u16)len;
+				pkt_info->ip_len = (u16)len;
+				if (!rmnet_map_validate_header_lengths(
+						pkt_info->ip_proto,
+						pkt_info->ip_len, 0, 0,
+						pkt_len))
+					return true;
+			}
 			rmnet_perf_frag_flush++;
 			goto done;
 		}
@@ -698,9 +719,6 @@ static bool rmnet_perf_core_dissect_pkt(unsigned char *payload,
 			ip_pkt_len = ntohs(ip6h->payload_len) + sizeof(*ip6h);
 
 		mismatch = pkt_len != ip_pkt_len;
-		pkt_info->ip_len = (u16)len;
-		pkt_info->trans_proto = protocol;
-
 		if (!rmnet_perf_core_is_deag_mode()) {
 			pkt_info->frag_desc->hdrs_valid = 1;
 			pkt_info->frag_desc->ip_proto = 6;
@@ -716,14 +734,33 @@ static bool rmnet_perf_core_dissect_pkt(unsigned char *payload,
 	if (pkt_info->trans_proto == IPPROTO_TCP) {
 		struct tcphdr *tp;
 
+		if (!rmnet_map_validate_header_lengths(pkt_info->ip_proto,
+						       pkt_info->ip_len,
+						       pkt_info->trans_proto,
+						       sizeof(*tp), pkt_len))
+			return true;
+
 		tp = (struct tcphdr *)(payload + pkt_info->ip_len);
 		pkt_info->trans_len = tp->doff * 4;
+		if (!rmnet_map_validate_header_lengths(pkt_info->ip_proto,
+						       pkt_info->ip_len,
+						       pkt_info->trans_proto,
+						       pkt_info->trans_len,
+						       pkt_len))
+			return true;
+
 		pkt_info->trans_hdr.tp = tp;
 
 		if (!rmnet_perf_core_is_deag_mode())
 			pkt_info->frag_desc->trans_len = pkt_info->trans_len;
 	} else if (pkt_info->trans_proto == IPPROTO_UDP) {
 		struct udphdr *up;
+
+		if (!rmnet_map_validate_header_lengths(pkt_info->ip_proto,
+						       pkt_info->ip_len,
+						       pkt_info->trans_proto,
+						       sizeof(*up), pkt_len))
+			return true;
 
 		up = (struct udphdr *)(payload + pkt_info->ip_len);
 		pkt_info->trans_len = sizeof(*up);

@@ -756,6 +756,10 @@ rmnet_frag_segment_coal_data(struct rmnet_frag_descriptor *coal_desc,
 		return;
 
 	iph = (struct iphdr *)rmnet_frag_data_ptr(coal_desc);
+	if (skb_frag_size(&coal_desc->frag) < sizeof(*iph)) {
+		priv->stats.coal.coal_ip_invalid++;
+		return;
+	}
 
 	if (iph->version == 4) {
 		coal_desc->ip_proto = 4;
@@ -769,8 +773,14 @@ rmnet_frag_segment_coal_data(struct rmnet_frag_descriptor *coal_desc,
 		struct ipv6hdr *ip6h = (struct ipv6hdr *)iph;
 		int ip_len;
 		__be16 frag_off;
-		u8 protocol = ip6h->nexthdr;
+		u8 protocol;
 
+		if (skb_frag_size(&coal_desc->frag) < sizeof(*ip6h)) {
+			priv->stats.coal.coal_ip_invalid++;
+			return;
+		}
+
+		protocol = ip6h->nexthdr;
 		coal_desc->ip_proto = 6;
 		ip_len = rmnet_frag_ipv6_skip_exthdr(coal_desc,
 						     sizeof(*ip6h),
@@ -798,9 +808,24 @@ rmnet_frag_segment_coal_data(struct rmnet_frag_descriptor *coal_desc,
 		priv->stats.coal.coal_ip_invalid++;
 		return;
 	}
+	if (!rmnet_map_validate_header_lengths(coal_desc->ip_proto,
+					       coal_desc->ip_len, 0, 0,
+					       skb_frag_size(&coal_desc->frag))) {
+		priv->stats.coal.coal_ip_invalid++;
+		return;
+	}
 
 	if (coal_desc->trans_proto == IPPROTO_TCP) {
 		struct tcphdr *th;
+
+		if (!rmnet_map_validate_header_lengths(coal_desc->ip_proto,
+						       coal_desc->ip_len,
+						       coal_desc->trans_proto,
+						       sizeof(*th),
+						       skb_frag_size(&coal_desc->frag))) {
+			priv->stats.coal.coal_trans_invalid++;
+			return;
+		}
 
 		th = (struct tcphdr *)((u8 *)iph + coal_desc->ip_len);
 		coal_desc->trans_len = th->doff * 4;
@@ -810,6 +835,15 @@ rmnet_frag_segment_coal_data(struct rmnet_frag_descriptor *coal_desc,
 	} else if (coal_desc->trans_proto == IPPROTO_UDP) {
 		struct udphdr *uh;
 
+		if (!rmnet_map_validate_header_lengths(coal_desc->ip_proto,
+						       coal_desc->ip_len,
+						       coal_desc->trans_proto,
+						       sizeof(*uh),
+						       skb_frag_size(&coal_desc->frag))) {
+			priv->stats.coal.coal_trans_invalid++;
+			return;
+		}
+
 		uh = (struct udphdr *)((u8 *)iph + coal_desc->ip_len);
 		coal_desc->trans_len = sizeof(*uh);
 		priv->stats.coal.coal_udp++;
@@ -818,6 +852,16 @@ rmnet_frag_segment_coal_data(struct rmnet_frag_descriptor *coal_desc,
 		if (coal_desc->ip_proto == 4 && !uh->check)
 			zero_csum = true;
 	} else {
+		priv->stats.coal.coal_trans_invalid++;
+		return;
+	}
+
+	if (!rmnet_map_validate_coal_packet_lengths(coal_hdr,
+						     coal_desc->ip_proto,
+						     coal_desc->ip_len,
+						     coal_desc->trans_proto,
+						     coal_desc->trans_len,
+						     skb_frag_size(&coal_desc->frag))) {
 		priv->stats.coal.coal_trans_invalid++;
 		return;
 	}
