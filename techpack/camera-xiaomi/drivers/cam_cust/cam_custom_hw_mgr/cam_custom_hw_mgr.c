@@ -1133,6 +1133,7 @@ static int cam_custom_mgr_prepare_hw_update(void *hw_mgr_priv,
 			(struct cam_custom_cmd_buf_type_1 *)ptr;
 		CAM_DBG(CAM_CUSTOM, "frame num %u",
 			custom_buf_type1->custom_info);
+		cam_mem_put_cpu_buf(cmd_desc->mem_handle);
 	}
 
 	cam_custom_add_io_buffers(hw_mgr->img_iommu_hdl, prepare);

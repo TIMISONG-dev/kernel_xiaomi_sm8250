@@ -5508,7 +5508,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 		hw_mgr->mgr_common.cmd_iommu_hdl_secure);
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Patch ISP packet failed.");
-		return rc;
+		goto end;
 	}
 
 	prepare->num_hw_update_entries = 0;
@@ -5627,6 +5627,7 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 	}
 
 end:
+	cam_mem_put_cpu_buf(kmd_buf.handle);
 	return rc;
 }
 
