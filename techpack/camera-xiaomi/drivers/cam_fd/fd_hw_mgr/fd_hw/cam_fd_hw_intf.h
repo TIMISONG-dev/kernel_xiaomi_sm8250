@@ -115,16 +115,22 @@ struct cam_fd_hw_io_buffer {
  * @request_id      : Request ID corresponding to this private information
  * @get_raw_results : Whether to get raw results for this request
  * @ro_mode_enabled : Whether RO mode is enabled for this request
- * @fd_results      : Pointer to save face detection results
- * @raw_results     : Pointer to save face detection raw results
+ * @fd_results_hdl  : Memory handle of the buffer to save face detection
+ *                   results in, 0 if none
+ * @fd_results_offset  : Offset of the results within that buffer
+ * @raw_results_hdl : Memory handle of the buffer to save face detection
+ *                   raw results in, 0 if none
+ * @raw_results_offset : Offset of the raw results within that buffer
  */
 struct cam_fd_hw_req_private {
 	void                  *ctx_hw_private;
 	uint64_t               request_id;
 	bool                   get_raw_results;
 	bool                   ro_mode_enabled;
-	struct cam_fd_results *fd_results;
-	uint32_t              *raw_results;
+	int32_t                fd_results_hdl;
+	uint32_t               fd_results_offset;
+	int32_t                raw_results_hdl;
+	uint32_t               raw_results_offset;
 };
 
 /**
