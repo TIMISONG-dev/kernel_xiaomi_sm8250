@@ -3,6 +3,7 @@
  * Copyright (c) 2017-2019, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/kernel.h>
 #include <linux/types.h>
 #include <linux/slab.h>
 
@@ -92,7 +93,8 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 {
 	int                      rc = 0;
 	size_t                   len = 0;
-	size_t                   remain_len = 0;
+	uint32_t                 kmd_buf_offset;
+	uint32_t                 kmd_buf_size;
 	struct cam_cmd_buf_desc *cmd_desc;
 	uint32_t                *cpu_addr;
 
@@ -122,7 +124,6 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 	if (rc)
 		return rc;
 
-	remain_len = len;
 	if (((size_t)cmd_desc->offset >= len) ||
 		((size_t)cmd_desc->size > (len - (size_t)cmd_desc->offset))) {
 		CAM_ERR(CAM_UTIL, "invalid memory len:%zd and cmd desc size:%d",
@@ -130,25 +131,39 @@ int cam_packet_util_get_kmd_buffer(struct cam_packet *packet,
 		return -EINVAL;
 	}
 
-	remain_len -= (size_t)cmd_desc->offset;
-	if ((size_t)packet->kmd_cmd_buf_offset >= remain_len) {
-		CAM_ERR(CAM_UTIL, "Invalid kmd cmd buf offset: %zu",
-			(size_t)packet->kmd_cmd_buf_offset);
+	/*
+	 * The KMD area starts kmd_cmd_buf_offset bytes into the descriptor and
+	 * must end within it; cmd_desc->size was bounded by the mapping above.
+	 * cpu_addr is a u32 pointer while kmd_buf->offset is the byte offset
+	 * used by hardware, so both offsets must be 4-byte aligned for the CPU
+	 * and device views to describe the same span.
+	 */
+	kmd_buf_offset = packet->kmd_cmd_buf_offset;
+	if (!IS_ALIGNED(cmd_desc->offset, 4) ||
+		!IS_ALIGNED(kmd_buf_offset, 4) ||
+		(kmd_buf_offset > cmd_desc->size)) {
+		CAM_ERR(CAM_UTIL,
+			"Invalid kmd offset:%u cmd offset:%u size:%u length:%u",
+			kmd_buf_offset, cmd_desc->offset, cmd_desc->size,
+			cmd_desc->length);
 		return -EINVAL;
 	}
 
-	cpu_addr += (cmd_desc->offset / 4) + (packet->kmd_cmd_buf_offset / 4);
-	CAM_DBG(CAM_UTIL, "total size %d, cmd size: %d, KMD buffer size: %d",
-		cmd_desc->size, cmd_desc->length,
+	/* Keep the historical size when it fits; never pass the descriptor. */
+	kmd_buf_size = min(cmd_desc->size - kmd_buf_offset,
 		cmd_desc->size - cmd_desc->length);
+
+	cpu_addr += (cmd_desc->offset / 4) + (kmd_buf_offset / 4);
+	CAM_DBG(CAM_UTIL, "total size %d, cmd size: %d, KMD buffer size: %u",
+		cmd_desc->size, cmd_desc->length, kmd_buf_size);
 	CAM_DBG(CAM_UTIL, "hdl 0x%x, cmd offset %d, kmd offset %d, addr 0x%pK",
 		cmd_desc->mem_handle, cmd_desc->offset,
 		packet->kmd_cmd_buf_offset, cpu_addr);
 
 	kmd_buf->cpu_addr   = cpu_addr;
 	kmd_buf->handle     = cmd_desc->mem_handle;
-	kmd_buf->offset     = cmd_desc->offset + packet->kmd_cmd_buf_offset;
-	kmd_buf->size       = cmd_desc->size - cmd_desc->length;
+	kmd_buf->offset     = cmd_desc->offset + kmd_buf_offset;
+	kmd_buf->size       = kmd_buf_size;
 	kmd_buf->used_bytes = 0;
 
 	return rc;
