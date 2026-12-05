@@ -1553,10 +1553,11 @@ static int smblib_notifier_call(struct notifier_block *nb,
 					POWER_SUPPLY_PROP_AUTHENTIC, &pval);
 			if (rc < 0) {
 				pr_err("Couldn't get batt verify status rc=%d\n", rc);
+			} else {
+				chg->batt_verified = pval.intval;
+				pr_err("batt_verified =%d\n", chg->batt_verified);
+				schedule_work(&chg->batt_verify_update_work);
 			}
-			chg->batt_verified = pval.intval;
-			pr_err("batt_verified =%d\n", chg->batt_verified);
-			schedule_work(&chg->batt_verify_update_work);
 #endif
 			schedule_work(&chg->bms_update_work);
 		}
@@ -12250,8 +12251,9 @@ static void smblib_batt_verify_update_work(struct work_struct *work)
 	struct smb_charger *chg = container_of(work, struct smb_charger,
 			batt_verify_update_work);
 
-	if (chg->batt_verified)
-		vote(chg->fcc_votable, BATT_VERIFY_VOTER, false, 0);
+	vote(chg->fcc_votable, BATT_VERIFY_VOTER,
+		!chg->batt_verified && chg->batt_unverify_fcc_ua > 0,
+		chg->batt_unverify_fcc_ua);
 }
 
 static int smblib_create_votables(struct smb_charger *chg)

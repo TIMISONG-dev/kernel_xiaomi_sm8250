@@ -1279,6 +1279,7 @@ static int smb5_parse_dt_currents(struct smb5 *chip, struct device_node *node)
 			"mi,fcc-batt-unverify-ua", &chip->dt.batt_unverify_fcc_ua);
 	if (rc < 0)
 		chip->dt.batt_unverify_fcc_ua = -EINVAL;
+	chg->batt_unverify_fcc_ua = chip->dt.batt_unverify_fcc_ua;
 
 	return 0;
 }
@@ -4156,7 +4157,7 @@ static int smb5_init_hw(struct smb5 *chip)
 		BATT_PROFILE_VOTER, chg->batt_profile_fv_uv > 0,
 		chg->batt_profile_fv_uv);
 	vote(chg->fcc_votable, BATT_VERIFY_VOTER,
-		chip->dt.batt_unverify_fcc_ua > 0, chip->dt.batt_unverify_fcc_ua);
+		chg->batt_unverify_fcc_ua > 0, chg->batt_unverify_fcc_ua);
 
 	if (chg->ext_bbc) {
 		vote(chg->usb_icl_votable, BBC_CHARGER_VOTER, true , 0);
