@@ -387,9 +387,16 @@ void cam_sync_util_send_v4l2_event(uint32_t id,
 	void *payload,
 	int len)
 {
-	struct v4l2_event event;
+	struct v4l2_event event = {0};
 	__u64 *payload_data = NULL;
 	struct cam_sync_ev_header *ev_header = NULL;
+
+	if (len < 0 || len > (int)(sizeof(event.u.data) -
+		sizeof(struct cam_sync_ev_header))) {
+		CAM_ERR(CAM_SYNC, "Invalid payload len %d for sync_obj %d",
+			len, sync_obj);
+		return;
+	}
 
 	event.id = id;
 	event.type = CAM_SYNC_V4L_EVENT;
