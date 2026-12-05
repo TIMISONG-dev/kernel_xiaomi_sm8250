@@ -607,8 +607,9 @@ static int cam_fd_mgr_util_prepare_io_buf_info(int32_t iommu_hdl,
 					io_cfg[i].mem_handle[plane],
 					&cpu_addr[plane], &size);
 				/*
-				 * cpu_addr is only recorded here; it is not
-				 * dereferenced until the frame completes.
+				 * cpu_addr is not dereferenced; the FD core
+				 * looks the buffer up again by handle when the
+				 * frame completes.
 				 */
 				if (!rc)
 					cam_mem_put_cpu_buf(
