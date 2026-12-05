@@ -547,8 +547,6 @@ struct fg_dev {
 	struct delayed_work	sram_dump_work;
 	struct delayed_work	empty_restart_fg_work;
 	int			fake_temp;
-	int			fake_authentic;
-	int			fake_chip_ok;
 	int			maxim_cycle_count;
 	struct work_struct	esr_filter_work;
 	struct alarm		esr_filter_alarm;
