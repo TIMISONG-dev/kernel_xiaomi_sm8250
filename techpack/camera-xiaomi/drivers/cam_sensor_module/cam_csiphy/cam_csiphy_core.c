@@ -153,6 +153,7 @@ static int32_t cam_csiphy_update_secure_info(
 static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 	struct cam_config_dev_cmd *cfg_dev)
 {
+	int32_t cmd_hdl;
 	int32_t                 rc = 0;
 	uintptr_t                generic_ptr;
 	uintptr_t                generic_pkt_ptr;
@@ -200,7 +201,8 @@ static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 		((uint32_t *)&csl_packet->payload +
 		csl_packet->cmd_buf_offset / 4);
 
-	rc = cam_mem_get_cpu_buf(cmd_desc->mem_handle,
+	cmd_hdl = cmd_desc->mem_handle;
+	rc = cam_mem_get_cpu_buf(cmd_hdl,
 		&generic_ptr, &len);
 	if (rc < 0) {
 		CAM_ERR(CAM_CSIPHY,
@@ -244,7 +246,7 @@ static int32_t cam_cmd_buf_parser(struct csiphy_device *csiphy_dev,
 			cam_cmd_csiphy_info, cfg_dev);
 
 put_cmd_buf:
-	cam_mem_put_cpu_buf(cmd_desc->mem_handle);
+	cam_mem_put_cpu_buf(cmd_hdl);
 put_pkt:
 	cam_mem_put_cpu_buf((int32_t) cfg_dev->packet_handle);
 	return rc;

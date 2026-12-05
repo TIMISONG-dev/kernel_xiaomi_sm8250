@@ -400,6 +400,7 @@ int32_t cam_actuator_publish_dev_info(struct cam_req_mgr_device_info *info)
 static int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 	void *arg)
 {
+	int32_t cmd_hdl;
 	int32_t  rc = 0;
 	int32_t  i = 0;
 	uint32_t total_cmd_buf_in_bytes = 0;
@@ -491,7 +492,8 @@ static int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 			total_cmd_buf_in_bytes = cmd_desc[i].length;
 			if (!total_cmd_buf_in_bytes)
 				continue;
-			rc = cam_mem_get_cpu_buf(cmd_desc[i].mem_handle,
+			cmd_hdl = cmd_desc[i].mem_handle;
+			rc = cam_mem_get_cpu_buf(cmd_hdl,
 					&generic_ptr, &len_of_buff);
 			if (rc < 0) {
 				CAM_ERR(CAM_ACTUATOR, "Failed to get cpu buf");
@@ -501,7 +503,7 @@ static int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 			if (!cmd_buf) {
 				CAM_ERR(CAM_ACTUATOR, "invalid cmd buf");
 				rc = -EINVAL;
-				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				cam_mem_put_cpu_buf(cmd_hdl);
 				goto end;
 			}
 			if ((len_of_buff < sizeof(struct common_header)) ||
@@ -510,7 +512,7 @@ static int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 				CAM_ERR(CAM_ACTUATOR,
 					"Invalid length for sensor cmd");
 				rc = -EINVAL;
-				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				cam_mem_put_cpu_buf(cmd_hdl);
 				goto end;
 			}
 			remain_len = len_of_buff - cmd_desc[i].offset;
@@ -526,7 +528,7 @@ static int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 				if (rc < 0) {
 					CAM_ERR(CAM_ACTUATOR,
 					"Failed to parse slave info: %d", rc);
-					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					cam_mem_put_cpu_buf(cmd_hdl);
 					goto end;
 				}
 				break;
@@ -542,7 +544,7 @@ static int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 					CAM_ERR(CAM_ACTUATOR,
 					"Failed:parse power settings: %d",
 					rc);
-					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					cam_mem_put_cpu_buf(cmd_hdl);
 					goto end;
 				}
 				break;
@@ -563,12 +565,12 @@ static int32_t cam_actuator_i2c_pkt_parse(struct cam_actuator_ctrl_t *a_ctrl,
 					CAM_ERR(CAM_ACTUATOR,
 					"Failed:parse init settings: %d",
 					rc);
-					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					cam_mem_put_cpu_buf(cmd_hdl);
 					goto end;
 				}
 				break;
 			}
-			cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+			cam_mem_put_cpu_buf(cmd_hdl);
 		}
 
 		if (a_ctrl->cam_act_state == CAM_ACTUATOR_ACQUIRE) {

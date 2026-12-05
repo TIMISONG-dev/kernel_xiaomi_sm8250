@@ -1094,6 +1094,7 @@ static int cam_custom_add_io_buffers(
 static int cam_custom_mgr_prepare_hw_update(void *hw_mgr_priv,
 	void *prepare_hw_update_args)
 {
+	int32_t cmd_hdl;
 	int rc = 0;
 	struct cam_hw_prepare_update_args        *prepare;
 	struct cam_cmd_buf_desc                  *cmd_desc = NULL;
@@ -1125,15 +1126,15 @@ static int cam_custom_mgr_prepare_hw_update(void *hw_mgr_priv,
 	cmd_desc = (struct cam_cmd_buf_desc *)
 		((uint8_t *)&prepare->packet->payload +
 		prepare->packet->cmd_buf_offset);
-	rc = cam_packet_util_get_cmd_mem_addr(
-			cmd_desc->mem_handle, &ptr, &len);
+	cmd_hdl = cmd_desc->mem_handle;
+	rc = cam_packet_util_get_cmd_mem_addr(cmd_hdl, &ptr, &len);
 	if (!rc) {
 		ptr += (cmd_desc->offset / 4);
 		custom_buf_type1 =
 			(struct cam_custom_cmd_buf_type_1 *)ptr;
 		CAM_DBG(CAM_CUSTOM, "frame num %u",
 			custom_buf_type1->custom_info);
-		cam_mem_put_cpu_buf(cmd_desc->mem_handle);
+		cam_mem_put_cpu_buf(cmd_hdl);
 	}
 
 	cam_custom_add_io_buffers(hw_mgr->img_iommu_hdl, prepare);

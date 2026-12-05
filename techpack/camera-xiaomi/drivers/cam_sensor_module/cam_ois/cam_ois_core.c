@@ -880,6 +880,7 @@ static int cam_lc898128_ois_fw_download(struct cam_ois_ctrl_t *o_ctrl, uint32_t 
 static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 		struct cam_packet *csl_packet)
 {
+	int32_t io_hdl;
 	struct cam_buf_io_cfg *io_cfg;
 	uint32_t              i = 0;
 	int                   rc = 0;
@@ -919,7 +920,8 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 	for (i = 0; i < csl_packet->num_io_configs; i++) {
 		CAM_DBG(CAM_OIS, "Direction: %d:", io_cfg->direction);
 		if (io_cfg->direction == CAM_BUF_OUTPUT) {
-			rc = cam_mem_get_cpu_buf(io_cfg->mem_handle[0],
+			io_hdl = io_cfg->mem_handle[0];
+			rc = cam_mem_get_cpu_buf(io_hdl,
 					&buf_addr, &buf_size);
 			if (rc) {
 				CAM_ERR(CAM_OIS, "Fail in get buffer: %d",
@@ -934,7 +936,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 			if (!read_buffer) {
 				CAM_ERR(CAM_OIS,
 						"invalid buffer to copy data");
-				cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
+				cam_mem_put_cpu_buf(io_hdl);
 				rc = -EINVAL;
 				return rc;
 			}
@@ -944,7 +946,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 				CAM_ERR(CAM_OIS,
 					"invalid offset %u for buf size %zu",
 					io_cfg->offsets[0], buf_size);
-				cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
+				cam_mem_put_cpu_buf(io_hdl);
 				return -EINVAL;
 			}
 			read_buffer += io_cfg->offsets[0];
@@ -952,7 +954,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 			if (buf_size != sizeof(struct ois_data_eis_t)) {
 				CAM_ERR(CAM_OIS,
 						"failed to copy, Invalid size");
-				cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
+				cam_mem_put_cpu_buf(io_hdl);
 				rc = -EINVAL;
 				return rc;
 			}
@@ -960,7 +962,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
 			CAM_DBG(CAM_OIS, "copy the data, len:%d",
 					num_data);
 			memcpy(read_buffer, &o_ctrl->ois_data, sizeof(struct ois_data_eis_t));
-			cam_mem_put_cpu_buf(io_cfg->mem_handle[0]);
+			cam_mem_put_cpu_buf(io_hdl);
 
 		} else {
 			CAM_ERR(CAM_OIS, "Invalid direction");
@@ -981,6 +983,7 @@ static int cam_ois_get_data(struct cam_ois_ctrl_t *o_ctrl,
  */
 static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 {
+	int32_t cmd_hdl;
 	int32_t                         rc = 0;
 	int32_t                         i = 0;
 	uint32_t                        total_cmd_buf_in_bytes = 0;
@@ -1051,7 +1054,8 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			if (!total_cmd_buf_in_bytes)
 				continue;
 
-			rc = cam_mem_get_cpu_buf(cmd_desc[i].mem_handle,
+			cmd_hdl = cmd_desc[i].mem_handle;
+			rc = cam_mem_get_cpu_buf(cmd_hdl,
 				&generic_ptr, &len_of_buff);
 			if (rc < 0) {
 				CAM_ERR(CAM_OIS, "Failed to get cpu buf : 0x%x",
@@ -1061,7 +1065,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 			cmd_buf = (uint32_t *)generic_ptr;
 			if (!cmd_buf) {
 				CAM_ERR(CAM_OIS, "invalid cmd buf");
-				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				cam_mem_put_cpu_buf(cmd_hdl);
 				rc = -EINVAL;
 				goto put_pkt;
 			}
@@ -1071,7 +1075,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				sizeof(struct common_header)))) {
 				CAM_ERR(CAM_OIS,
 					"Invalid length for sensor cmd");
-				cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+				cam_mem_put_cpu_buf(cmd_hdl);
 				rc = -EINVAL;
 				goto put_pkt;
 			}
@@ -1086,7 +1090,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 					"Failed in parsing slave info");
-					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					cam_mem_put_cpu_buf(cmd_hdl);
 					goto put_pkt;
 				}
 				break;
@@ -1101,7 +1105,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc) {
 					CAM_ERR(CAM_OIS,
 					"Failed: parse power settings");
-					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					cam_mem_put_cpu_buf(cmd_hdl);
 					goto put_pkt;
 				}
 				break;
@@ -1120,7 +1124,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 					"init parsing failed: %d", rc);
-					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					cam_mem_put_cpu_buf(cmd_hdl);
 					goto put_pkt;
 				}
 			} else if ((o_ctrl->is_ois_calib != 0) &&
@@ -1138,7 +1142,7 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 						"Calib parsing failed: %d", rc);
-					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					cam_mem_put_cpu_buf(cmd_hdl);
 					goto put_pkt;
 				}
 			} else if ((o_ctrl->is_ois_pre_init != 0) && //xiaomi add begin
@@ -1156,13 +1160,13 @@ static int cam_ois_pkt_parse(struct cam_ois_ctrl_t *o_ctrl, void *arg)
 				if (rc < 0) {
 					CAM_ERR(CAM_OIS,
 						"pre init settings parsing failed: %d", rc);
-					cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+					cam_mem_put_cpu_buf(cmd_hdl);
 					goto put_pkt;
 				}
 			} //xiaomi add end
 			break;
 			}
-			cam_mem_put_cpu_buf(cmd_desc[i].mem_handle);
+			cam_mem_put_cpu_buf(cmd_hdl);
 		}
 
 		if (o_ctrl->cam_ois_state != CAM_OIS_CONFIG) {
