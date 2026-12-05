@@ -803,7 +803,8 @@ int32_t core_set_license(uint32_t key, uint32_t module_id)
 {
 	struct avcs_cmd_set_license *cmd_setl = NULL;
 	struct cal_block_data *cal_block = NULL;
-	int rc = 0, packet_size = 0;
+	size_t packet_size = 0;
+	int rc = 0;
 
 	pr_debug("%s: key:0x%x, id:0x%x\n", __func__, key, module_id);
 
@@ -819,7 +820,10 @@ int32_t core_set_license(uint32_t key, uint32_t module_id)
 				q6core_lcl.cal_data[META_CAL], key);
 	if (cal_block == NULL ||
 		cal_block->cal_data.kvaddr == NULL ||
-		cal_block->cal_data.size <= 0) {
+		cal_block->cal_data.size <= 0 ||
+		cal_block->cal_data.size > cal_block->map_data.map_size ||
+		cal_block->cal_data.size > U32_MAX -
+			sizeof(struct avcs_cmd_set_license) - 0x3) {
 		pr_err("%s: Invalid cal block to send", __func__);
 		rc = -EINVAL;
 		goto cal_data_unlock;
@@ -828,7 +832,7 @@ int32_t core_set_license(uint32_t key, uint32_t module_id)
 	packet_size = sizeof(struct avcs_cmd_set_license) +
 					cal_block->cal_data.size;
 	/*round up total packet_size to next 4 byte boundary*/
-	packet_size = ((packet_size + 0x3)>>2)<<2;
+	packet_size = ALIGN(packet_size, 4);
 
 	cmd_setl = kzalloc(packet_size, GFP_KERNEL);
 	if (cmd_setl == NULL) {
