@@ -45,9 +45,9 @@ static ssize_t ch101_fw_read(char *buf, loff_t off, size_t count,
 		i += read_count;
 		count -= read_count;
 	}
-	pr_info(TAG "%s: %d", __func__, read_count);
+	pr_info(TAG "%s: %d", __func__, i);
 
-	return read_count;
+	return i;
 }
 
 /*
@@ -70,7 +70,7 @@ static ssize_t ch101_firmware_write(struct file *fp, struct kobject *kobj,
 		len = sizeof(ch201_gprmt_fw);
 
 	data->fw_initialized = 0;
-	if (size > len - pos) {
+	if (pos < 0 || pos > len || size > len - pos) {
 		pr_err("firmware load failed\n");
 		return -EFBIG;
 	}
@@ -81,7 +81,7 @@ static ssize_t ch101_firmware_write(struct file *fp, struct kobject *kobj,
 	if (current_part == CH101_PART_NUMBER) {
 
 		pr_info(TAG "write CH101");
-		memcpy(ch101_gpr_fw + pos, buf, len - pos);
+		memcpy(ch101_gpr_fw + pos, buf, size);
 
 		if ((len - pos) == size) {
 			ram_size = (u8)ch101_gpr_fw[CH101_FW_SIZE];
@@ -100,7 +100,7 @@ static ssize_t ch101_firmware_write(struct file *fp, struct kobject *kobj,
 		}
 	} else {
 		pr_info(TAG "write CH201");
-		memcpy(ch201_gprmt_fw + pos, buf, len - pos);
+		memcpy(ch201_gprmt_fw + pos, buf, size);
 
 		if ((len - pos) == size) {
 			ram_size = (u8)ch201_gprmt_fw[CH101_FW_SIZE];
@@ -118,7 +118,7 @@ static ssize_t ch101_firmware_write(struct file *fp, struct kobject *kobj,
 				&ch201_gprmt_fw[CH201_FW_SIZE + 3], ram_size);
 		}
 	}
-	return len;
+	return size;
 }
 
 static ssize_t ch101_firmware_read(struct file *filp,
@@ -142,10 +142,9 @@ static ssize_t ch101_firmware_write_vers(struct file *fp, struct kobject *kobj,
 {
 	ssize_t len = sizeof(ch101_gpr_version) - 2;
 	char ch201_fw_name[] = "ch201";
-	char input_file[] = "ch201";
 	int res;
 
-	if (size > len - pos) {
+	if (pos < 0 || pos > len || size > len - pos) {
 		pr_err("firmware version load failed\n");
 		return -EFBIG;
 	}
@@ -153,21 +152,24 @@ static ssize_t ch101_firmware_write_vers(struct file *fp, struct kobject *kobj,
 	pr_info(TAG "%s: %d, %d, %d", __func__,
 		pos, size, len);
 
-	memcpy(input_file, buf, sizeof(input_file));
-	pr_info("size=%d, size2=%d, %s\n",
-		sizeof(input_file), sizeof(ch201_fw_name), input_file);
-	res = memcmp(buf, ch201_fw_name, sizeof(ch201_fw_name)-1);
+	if (size >= sizeof(ch201_fw_name) - 1)
+		res = memcmp(buf, ch201_fw_name, sizeof(ch201_fw_name) - 1);
+	else
+		res = 1;
 
-	pr_info(TAG "%d, %s\n", res, buf);
+	pr_info(TAG "%d, %.*s\n", res, (int)size, buf);
 
+	/* copy the string and NUL-clear the rest of the version buffer */
 	if (res) {
-		memcpy(ch101_gpr_version + pos, buf, len - pos);
+		memcpy(ch101_gpr_version + pos, buf, size);
+		memset(ch101_gpr_version + pos + size, 0, len - pos - size);
 		current_part = CH101_PART_NUMBER;
 	} else {
-		memcpy(ch201_gprmt_version + pos, buf, len - pos);
+		memcpy(ch201_gprmt_version + pos, buf, size);
+		memset(ch201_gprmt_version + pos + size, 0, len - pos - size);
 		current_part = CH201_PART_NUMBER;
 	}
-	return len;
+	return size;
 }
 
 static ssize_t ch101_firmware_read_vers(struct file *filp,
@@ -177,16 +179,18 @@ static ssize_t ch101_firmware_read_vers(struct file *filp,
 {
 	u8 *addr = (u8 *)ch101_gpr_version + off;
 	u8 *end_addr = (u8 *)ch101_gpr_version + CH101_FW_VERS_SIZE;
+	ssize_t read_count;
 
-	ch101_fw_read(buf, off, count, addr, end_addr);
+	read_count = ch101_fw_read(buf, off, count, addr, end_addr);
 
-	return strlen(buf);
+	/* the version is a string: stop at its NUL, within the copied bytes */
+	return strnlen(buf, read_count);
 }
 
 static struct bin_attribute dmp_firmware = {
 	.attr = {
 		.name = "misc_bin_dmp_firmware",
-		.mode = 0666},
+		.mode = 0600},
 	.read = ch101_firmware_read,
 	.write = ch101_firmware_write,
 };
@@ -194,7 +198,7 @@ static struct bin_attribute dmp_firmware = {
 static struct bin_attribute dmp_firmware_vers = {
 	.attr = {
 		.name = "misc_bin_dmp_firmware_vers",
-		.mode = 0666},
+		.mode = 0644},
 	.read = ch101_firmware_read_vers,
 	.write = ch101_firmware_write_vers,
 };
