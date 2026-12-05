@@ -12,6 +12,9 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 
+/* Upper bound on registers in one CAM_UPDATE_REG / CAM_READ_REG request */
+#define CAM_SENSOR_MAX_USER_REG_SIZE 8192
+
 
 static void cam_sensor_update_req_mgr(
 	struct cam_sensor_ctrl_t *s_ctrl,
@@ -999,13 +1002,29 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		struct cam_sensor_i2c_reg_array *i2c_reg_setting = NULL;
 		int i = 0;
 
-		rc = copy_from_user(&user_reg_setting, (void __user *)(cmd->handle), sizeof(user_reg_setting));
-		if (rc < 0) {
+		if ((s_ctrl->is_probe_succeed == 0) ||
+			(s_ctrl->sensor_state == CAM_SENSOR_INIT)) {
+			CAM_WARN(CAM_SENSOR,
+				"Not in right state to update reg %d",
+				s_ctrl->sensor_state);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		if (copy_from_user(&user_reg_setting, u64_to_user_ptr(cmd->handle),
+			sizeof(user_reg_setting))) {
 			CAM_ERR(CAM_SENSOR, "Copy data from user space failed\n");
+			rc = -EFAULT;
 			goto release_mutex;
 		}
 
 		CAM_DBG(CAM_SENSOR, "CAM_UPDATE_REG reg setting size = %d", user_reg_setting.size);
+		if (user_reg_setting.size > CAM_SENSOR_MAX_USER_REG_SIZE) {
+			CAM_ERR(CAM_SENSOR, "Invalid reg setting size %u",
+				user_reg_setting.size);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
 		i2c_reg_setting = kzalloc(sizeof(struct cam_sensor_i2c_reg_array) *
 			user_reg_setting.size, GFP_KERNEL);
 		if (!i2c_reg_setting) {
@@ -1014,11 +1033,11 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			goto release_mutex;
 		}
 
-		rc = copy_from_user(i2c_reg_setting, (void __user *)(user_reg_setting.reg_setting),
-			sizeof(struct cam_sensor_i2c_reg_array) * user_reg_setting.size);
-		if (rc < 0) {
+		if (copy_from_user(i2c_reg_setting, (void __user *)(user_reg_setting.reg_setting),
+			sizeof(struct cam_sensor_i2c_reg_array) * user_reg_setting.size)) {
 			CAM_ERR(CAM_SENSOR, "Copy i2c setting from user space failed\n");
 			kfree(i2c_reg_setting);
+			rc = -EFAULT;
 			goto release_mutex;
 		}
 		user_reg_setting.reg_setting = i2c_reg_setting;
@@ -1041,13 +1060,29 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 		int ret = 0;
 		int i = 0;
 
-		rc = copy_from_user(&user_reg_setting, (void __user *)(cmd->handle), sizeof(user_reg_setting));
-		if (rc < 0) {
+		if ((s_ctrl->is_probe_succeed == 0) ||
+			(s_ctrl->sensor_state == CAM_SENSOR_INIT)) {
+			CAM_WARN(CAM_SENSOR,
+				"Not in right state to read reg %d",
+				s_ctrl->sensor_state);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
+
+		if (copy_from_user(&user_reg_setting, u64_to_user_ptr(cmd->handle),
+			sizeof(user_reg_setting))) {
 			CAM_ERR(CAM_SENSOR, "Copy data from user space failed");
+			rc = -EFAULT;
 			goto release_mutex;
 		}
 
 		CAM_DBG(CAM_SENSOR, "CAM_READ_REG reg setting size = %d", user_reg_setting.size);
+		if (user_reg_setting.size > CAM_SENSOR_MAX_USER_REG_SIZE) {
+			CAM_ERR(CAM_SENSOR, "Invalid reg setting size %u",
+				user_reg_setting.size);
+			rc = -EINVAL;
+			goto release_mutex;
+		}
 		i2c_reg_setting = kzalloc(sizeof(struct cam_sensor_i2c_reg_array) *
 			user_reg_setting.size, GFP_KERNEL);
 		if (!i2c_reg_setting) {
@@ -1056,11 +1091,11 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			goto release_mutex;
 		}
 
-		rc = copy_from_user(i2c_reg_setting, (void __user *)(user_reg_setting.reg_setting),
-			sizeof(struct cam_sensor_i2c_reg_array) * user_reg_setting.size);
-		if (rc < 0) {
+		if (copy_from_user(i2c_reg_setting, (void __user *)(user_reg_setting.reg_setting),
+			sizeof(struct cam_sensor_i2c_reg_array) * user_reg_setting.size)) {
 			CAM_ERR(CAM_SENSOR, "Copy i2c setting from user space failed");
 			kfree(i2c_reg_setting);
+			rc = -EFAULT;
 			goto release_mutex;
 		}
 
