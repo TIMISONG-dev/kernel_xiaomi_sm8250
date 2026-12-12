@@ -55,16 +55,12 @@
 #include <linux/file.h>
 #include <linux/freezer.h>
 #include <linux/fs.h>
-#include <linux/hashtable.h>
 #include <linux/list.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
-#include <linux/notifier.h>
 #include <linux/nsproxy.h>
-#include <linux/pid.h>
 #include <linux/poll.h>
-#include <linux/profile.h>
 #include <linux/debugfs.h>
 #include <linux/rbtree.h>
 #include <linux/sched/signal.h>
@@ -97,10 +93,6 @@ static DEFINE_MUTEX(binder_procs_lock);
 
 static HLIST_HEAD(binder_dead_nodes);
 static DEFINE_SPINLOCK(binder_dead_nodes_lock);
-
-#define BINDER_THREAD_HASH_BITS 8
-static DEFINE_HASHTABLE(binder_threads, BINDER_THREAD_HASH_BITS);
-static DEFINE_SPINLOCK(binder_threads_lock);
 
 static struct dentry *binder_debugfs_dir_entry_root;
 static struct dentry *binder_debugfs_dir_entry_proc;
@@ -588,8 +580,6 @@ enum {
  *                        (invariant after initialization)
  * @rb_node:              element for proc->threads rbtree
  *                        (protected by @proc->inner_lock)
- * @task_node:            element for binder_threads hash table
- *                        (protected by binder_threads_lock)
  * @waiting_thread_node:  element for @proc->waiting_threads list
  *                        (protected by @proc->inner_lock)
  * @pid:                  PID for this thread
@@ -619,14 +609,13 @@ enum {
  * @is_dead:              thread is dead and awaiting free
  *                        when outstanding transactions are cleaned up
  *                        (protected by @proc->inner_lock)
- * @task_pid:             refcounted PID identifying this thread's task
+ * @task:                 struct task_struct for this thread
  *
  * Bookkeeping structure for binder threads.
  */
 struct binder_thread {
 	struct binder_proc *proc;
 	struct rb_node rb_node;
-	struct hlist_node task_node;
 	struct list_head waiting_thread_node;
 	int pid;
 	int looper;              /* only modified by this thread */
@@ -641,7 +630,7 @@ struct binder_thread {
 	struct binder_stats stats;
 	atomic_t tmp_ref;
 	bool is_dead;
-	struct pid *task_pid;
+	struct task_struct *task;
 };
 
 struct binder_transaction {
@@ -965,8 +954,6 @@ binder_defer_work(struct binder_proc *proc, enum binder_deferred_state defer);
 static void binder_free_thread(struct binder_thread *thread);
 static void binder_free_proc(struct binder_proc *proc);
 static void binder_inc_node_tmpref_ilocked(struct binder_node *node);
-static int binder_thread_release(struct binder_proc *proc,
-				 struct binder_thread *thread);
 
 static int task_fd_install(struct binder_proc *proc, struct file *file,
 			   unsigned int flags)
@@ -1039,36 +1026,6 @@ static bool binder_has_work(struct binder_thread *thread, bool do_proc_work)
 	return has_work;
 }
 
-/*
- * Return a temporary reference only while the exact task is still live.
- * task_pid prevents a recycled numeric pid from resolving to another task.
- */
-static struct task_struct *binder_get_thread_task(struct binder_thread *thread)
-{
-	struct task_struct *task;
-
-	task = get_pid_task(thread->task_pid, PIDTYPE_PID);
-	if (task && (READ_ONCE(task->flags) & PF_EXITING)) {
-		put_task_struct(task);
-		task = NULL;
-	}
-
-	return task;
-}
-
-static bool binder_thread_task_alive(struct binder_thread *thread)
-{
-	struct task_struct *task;
-	bool alive;
-
-	rcu_read_lock();
-	task = pid_task(thread->task_pid, PIDTYPE_PID);
-	alive = task && !(READ_ONCE(task->flags) & PF_EXITING);
-	rcu_read_unlock();
-
-	return alive;
-}
-
 static bool binder_available_for_proc_work_ilocked(struct binder_thread *thread)
 {
 	return !thread->transaction_stack &&
@@ -1086,17 +1043,10 @@ static void binder_wakeup_poll_threads_ilocked(struct binder_proc *proc,
 		if (thread->looper & BINDER_LOOPER_STATE_POLL &&
 		    binder_available_for_proc_work_ilocked(thread)) {
 #ifdef CONFIG_SCHED_WALT
-			if (current->signal &&
-			    current->signal->oom_score_adj == 0 &&
-			    current->prio < DEFAULT_PRIO) {
-				struct task_struct *task;
-
-				task = binder_get_thread_task(thread);
-				if (task) {
-					task->low_latency = true;
-					put_task_struct(task);
-				}
-			}
+			if (thread->task && current->signal &&
+				(current->signal->oom_score_adj == 0) &&
+				(current->prio < DEFAULT_PRIO))
+				thread->task->low_latency = true;
 #endif
 			if (sync)
 				wake_up_interruptible_sync(&thread->wait);
@@ -1158,17 +1108,10 @@ static void binder_wakeup_thread_ilocked(struct binder_proc *proc,
 
 	if (thread) {
 #ifdef CONFIG_SCHED_WALT
-		if (current->signal &&
-		    current->signal->oom_score_adj == 0 &&
-		    current->prio < DEFAULT_PRIO) {
-			struct task_struct *task;
-
-			task = binder_get_thread_task(thread);
-			if (task) {
-				task->low_latency = true;
-				put_task_struct(task);
-			}
-		}
+		if (thread->task && current->signal &&
+			(current->signal->oom_score_adj == 0) &&
+			(current->prio < DEFAULT_PRIO))
+			thread->task->low_latency = true;
 #endif
 		if (sync)
 			wake_up_interruptible_sync(&thread->wait);
@@ -3043,7 +2986,6 @@ static int binder_proc_transaction(struct binder_transaction *t,
 				    struct binder_thread *thread)
 {
 	struct binder_node *node = t->buffer->target_node;
-	struct task_struct *task;
 	struct binder_priority node_prio;
 	bool oneway = !!(t->flags & TF_ONE_WAY);
 	bool pending_async = false;
@@ -3079,12 +3021,8 @@ static int binder_proc_transaction(struct binder_transaction *t,
 		thread = binder_select_thread_ilocked(proc);
 
 	if (thread) {
-		task = binder_get_thread_task(thread);
-		if (task) {
-			binder_transaction_priority(task, t, node_prio,
-						    node->inherit_rt);
-			put_task_struct(task);
-		}
+		binder_transaction_priority(thread->task, t, node_prio,
+					    node->inherit_rt);
 		binder_enqueue_thread_work_ilocked(thread, &t->work);
 	} else if (!pending_async) {
 		binder_enqueue_work_ilocked(&t->work, &proc->todo);
@@ -4884,16 +4822,13 @@ static struct binder_thread *binder_get_thread_ilocked(
 	binder_stats_created(BINDER_STAT_THREAD);
 	thread->proc = proc;
 	thread->pid = current->pid;
-	thread->task_pid = get_task_pid(current, PIDTYPE_PID);
+	get_task_struct(current);
+	thread->task = current;
 	atomic_set(&thread->tmp_ref, 0);
 	init_waitqueue_head(&thread->wait);
 	INIT_LIST_HEAD(&thread->todo);
 	rb_link_node(&thread->rb_node, parent, p);
 	rb_insert_color(&thread->rb_node, &proc->threads);
-	spin_lock(&binder_threads_lock);
-	hash_add(binder_threads, &thread->task_node,
-		 (unsigned long)thread->task_pid);
-	spin_unlock(&binder_threads_lock);
 	thread->looper_need_return = true;
 	thread->return_error.work.type = BINDER_WORK_RETURN_ERROR;
 	thread->return_error.cmd = BR_OK;
@@ -4904,75 +4839,25 @@ static struct binder_thread *binder_get_thread_ilocked(
 	return thread;
 }
 
-static void binder_thread_remove_task(struct binder_thread *thread)
-{
-	spin_lock(&binder_threads_lock);
-	if (!hlist_unhashed(&thread->task_node))
-		hash_del(&thread->task_node);
-	spin_unlock(&binder_threads_lock);
-}
-
-static struct binder_thread *
-binder_get_stale_thread_ilocked(struct binder_proc *proc)
-{
-	struct binder_thread *thread;
-	struct rb_node *n;
-
-	for (n = rb_first(&proc->threads); n; n = rb_next(n)) {
-		thread = rb_entry(n, struct binder_thread, rb_node);
-		if (binder_thread_task_alive(thread))
-			continue;
-
-		/* Keep the candidate alive after dropping proc->inner_lock. */
-		atomic_inc(&thread->tmp_ref);
-		return thread;
-	}
-
-	return NULL;
-}
-
 static struct binder_thread *binder_get_thread(struct binder_proc *proc)
 {
 	struct binder_thread *thread;
-	struct binder_thread *new_thread = NULL;
-	struct binder_thread *stale_thread;
-	bool reaped = false;
+	struct binder_thread *new_thread;
 
-	for (;;) {
-		stale_thread = NULL;
-		binder_inner_proc_lock(proc);
-		thread = binder_get_thread_ilocked(proc, NULL);
-		if (thread && thread->task_pid != task_pid(current)) {
-			/* A recycled numeric pid must not inherit stale state. */
-			atomic_inc(&thread->tmp_ref);
-			stale_thread = thread;
-			thread = NULL;
-		} else if (!thread) {
-			if (!reaped)
-				stale_thread =
-					binder_get_stale_thread_ilocked(proc);
-			if (!stale_thread && new_thread)
-				thread = binder_get_thread_ilocked(proc, new_thread);
-		}
-		binder_inner_proc_unlock(proc);
-
-		if (stale_thread) {
-			binder_thread_release(proc, stale_thread);
-			binder_thread_dec_tmpref(stale_thread);
-			reaped = true;
-			continue;
-		}
-
-		if (thread) {
-			if (thread != new_thread)
-				kfree(new_thread);
-			return thread;
-		}
-
+	binder_inner_proc_lock(proc);
+	thread = binder_get_thread_ilocked(proc, NULL);
+	binder_inner_proc_unlock(proc);
+	if (!thread) {
 		new_thread = kzalloc(sizeof(*thread), GFP_KERNEL);
-		if (!new_thread)
+		if (new_thread == NULL)
 			return NULL;
+		binder_inner_proc_lock(proc);
+		thread = binder_get_thread_ilocked(proc, new_thread);
+		binder_inner_proc_unlock(proc);
+		if (thread != new_thread)
+			kfree(new_thread);
 	}
+	return thread;
 }
 
 static void binder_free_proc(struct binder_proc *proc)
@@ -5002,7 +4887,7 @@ static void binder_free_thread(struct binder_thread *thread)
 	BUG_ON(!list_empty(&thread->todo));
 	binder_stats_deleted(BINDER_STAT_THREAD);
 	binder_proc_dec_tmpref(thread->proc);
-	put_pid(thread->task_pid);
+	put_task_struct(thread->task);
 	kfree(thread);
 }
 
@@ -5014,13 +4899,7 @@ static int binder_thread_release(struct binder_proc *proc,
 	int active_transactions = 0;
 	struct binder_transaction *last_t = NULL;
 
-	binder_thread_remove_task(thread);
 	binder_inner_proc_lock(thread->proc);
-	if (thread->is_dead) {
-		binder_inner_proc_unlock(thread->proc);
-		return 0;
-	}
-	thread->is_dead = true;
 	/*
 	 * take a ref on the proc so it survives
 	 * after we remove this thread from proc->threads.
@@ -5040,6 +4919,8 @@ static int binder_thread_release(struct binder_proc *proc,
 		if (t->to_thread == thread)
 			send_reply = t;
 	}
+	thread->is_dead = true;
+
 	while (t) {
 		last_t = t;
 		active_transactions++;
@@ -5093,42 +4974,6 @@ static int binder_thread_release(struct binder_proc *proc,
 	binder_thread_dec_tmpref(thread);
 	return active_transactions;
 }
-
-static int binder_thread_exit(struct notifier_block *nb,
-			      unsigned long unused, void *data)
-{
-	struct task_struct *task = data;
-	struct binder_thread *thread, *candidate;
-	struct pid *pid = task_pid(task);
-
-	for (;;) {
-		thread = NULL;
-		spin_lock(&binder_threads_lock);
-		hash_for_each_possible(binder_threads, candidate, task_node,
-				       (unsigned long)pid) {
-			if (candidate->task_pid != pid)
-				continue;
-
-			thread = candidate;
-			hash_del(&thread->task_node);
-			atomic_inc(&thread->tmp_ref);
-			break;
-		}
-		spin_unlock(&binder_threads_lock);
-
-		if (!thread)
-			break;
-
-		binder_thread_release(thread->proc, thread);
-		binder_thread_dec_tmpref(thread);
-	}
-
-	return NOTIFY_OK;
-}
-
-static struct notifier_block binder_thread_exit_notifier = {
-	.notifier_call = binder_thread_exit,
-};
 
 static __poll_t binder_poll(struct file *filp,
 				struct poll_table_struct *wait)
@@ -6026,12 +5871,9 @@ static void binder_deferred_release(struct binder_proc *proc)
 		struct binder_thread *thread;
 
 		thread = rb_entry(n, struct binder_thread, rb_node);
-		/* A new ioctl may concurrently identify this thread as stale. */
-		atomic_inc(&thread->tmp_ref);
 		binder_inner_proc_unlock(proc);
 		threads++;
 		active_transactions += binder_thread_release(proc, thread);
-		binder_thread_dec_tmpref(thread);
 		binder_inner_proc_lock(proc);
 	}
 
@@ -6716,15 +6558,6 @@ static int __init binder_init(void)
 	if (ret)
 		return ret;
 
-	if (IS_ENABLED(CONFIG_PROFILING)) {
-		ret = profile_event_register(PROFILE_TASK_EXIT,
-					     &binder_thread_exit_notifier);
-		if (ret) {
-			binder_alloc_shrinker_exit();
-			return ret;
-		}
-	}
-
 	atomic_set(&binder_transaction_log.cur, ~0U);
 	atomic_set(&binder_transaction_log_failed.cur, ~0U);
 
@@ -6798,9 +6631,6 @@ err_init_binder_device_failed:
 
 err_alloc_device_names_failed:
 	debugfs_remove_recursive(binder_debugfs_dir_entry_root);
-	if (IS_ENABLED(CONFIG_PROFILING))
-		profile_event_unregister(PROFILE_TASK_EXIT,
-					 &binder_thread_exit_notifier);
 	binder_alloc_shrinker_exit();
 
 	return ret;
