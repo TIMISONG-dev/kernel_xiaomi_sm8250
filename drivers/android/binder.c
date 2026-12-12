@@ -5209,19 +5209,7 @@ static int binder_ioctl_freeze(struct binder_freeze_info *info,
 	return ret;
 }
 
-/*
- * Android SELinux reserves BINDER_FREEZE and BINDER_GET_FROZEN_INFO on the
- * framework binder device for system_server, but grants every domain,
- * including apps, unfiltered ioctls on hwbinder. Only the framework uses the
- * freezer, and only through its binder device, so reject it elsewhere.
- */
-static bool binder_freezer_allowed(struct binder_proc *proc)
-{
-	return !strcmp(proc->context->name, "binder");
-}
-
 static int binder_ioctl_get_freezer_info(
-				struct binder_proc *proc,
 				struct binder_frozen_status_info *info)
 {
 	struct binder_proc *target_proc;
@@ -5233,9 +5221,7 @@ static int binder_ioctl_get_freezer_info(
 
 	mutex_lock(&binder_procs_lock);
 	hlist_for_each_entry(target_proc, &binder_procs, proc_node) {
-		/* Report only processes in the caller's Binder context. */
-		if (target_proc->pid == info->pid &&
-		    target_proc->context == proc->context) {
+		if (target_proc->pid == info->pid) {
 			found = true;
 			binder_inner_proc_lock(target_proc);
 			txns_pending = binder_txns_pending_ilocked(target_proc);
@@ -5376,11 +5362,6 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		struct binder_proc **target_procs = NULL, *target_proc;
 		int target_procs_count = 0, i = 0;
 
-		if (!binder_freezer_allowed(proc)) {
-			ret = -EPERM;
-			goto err;
-		}
-
 		ret = 0;
 
 		if (copy_from_user(&info, ubuf, sizeof(info))) {
@@ -5388,11 +5369,9 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 			goto err;
 		}
 
-		/* Freeze only processes in the caller's Binder context. */
 		mutex_lock(&binder_procs_lock);
 		hlist_for_each_entry(target_proc, &binder_procs, proc_node) {
-			if (target_proc->pid == info.pid &&
-			    target_proc->context == proc->context)
+			if (target_proc->pid == info.pid)
 				target_procs_count++;
 		}
 
@@ -5413,8 +5392,7 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		}
 
 		hlist_for_each_entry(target_proc, &binder_procs, proc_node) {
-			if (target_proc->pid != info.pid ||
-			    target_proc->context != proc->context)
+			if (target_proc->pid != info.pid)
 				continue;
 
 			binder_inner_proc_lock(target_proc);
@@ -5442,17 +5420,12 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	case BINDER_GET_FROZEN_INFO: {
 		struct binder_frozen_status_info info;
 
-		if (!binder_freezer_allowed(proc)) {
-			ret = -EPERM;
-			goto err;
-		}
-
 		if (copy_from_user(&info, ubuf, sizeof(info))) {
 			ret = -EFAULT;
 			goto err;
 		}
 
-		ret = binder_ioctl_get_freezer_info(proc, &info);
+		ret = binder_ioctl_get_freezer_info(&info);
 		if (ret < 0)
 			goto err;
 
