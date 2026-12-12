@@ -401,6 +401,11 @@ struct usbpd {
 	struct delayed_work	pps_monitor_work;
 	struct hrtimer		timer;
 	bool			sm_queued;
+	/* Serialize teardown with every queue/rearm and exported user. */
+	spinlock_t		queue_lock;
+	bool			stopping;
+	unsigned int		active_users;
+	wait_queue_head_t	users_wait;
 
 	struct extcon_dev	*extcon;
 
@@ -432,7 +437,6 @@ struct usbpd {
 	struct power_supply	*bat_psy;
 	struct power_supply	*bms_psy;
 	struct power_supply	*wireless_psy;
-	struct power_supply	*cp_psy;
 	struct power_supply	*ps_psy;
 	struct notifier_block	psy_nb;
 
