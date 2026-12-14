@@ -5114,11 +5114,6 @@ static int fg_psy_get_property(struct power_supply *psy,
 	switch (psp) {
 #ifdef CONFIG_BATT_VERIFY_BY_DS28E16_PIPA
 		case POWER_SUPPLY_PROP_AUTHENTIC:
-		if (fg->fake_authentic != -EINVAL) {
-			pval->intval = fg->fake_authentic;
-			break;
-		}
-
 		if (fg->max_verify_psy == NULL)
 			return -ENODATA;
                 if (fg->max_verify_slave_psy == NULL)
@@ -5150,10 +5145,6 @@ static int fg_psy_get_property(struct power_supply *psy,
 		memcpy(chip->ds_slave_romid, b_val.arrayval, 8);
 		break;
 	case POWER_SUPPLY_PROP_CHIP_OK:
-		if (fg->fake_chip_ok != -EINVAL) {
-			pval->intval = fg->fake_chip_ok;
-			break;
-		}
 		if (fg->max_verify_psy == NULL)
 			return -ENODATA;
 		if (fg->max_verify_slave_psy == NULL)
@@ -5533,14 +5524,6 @@ static int fg_psy_set_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_SHUTDOWN_DELAY_ENABLE:
 		chip->dt.shutdown_delay_enable = pval->intval;
 		break;
-#ifdef CONFIG_BATT_VERIFY_BY_DS28E16_PIPA
-	case POWER_SUPPLY_PROP_AUTHENTIC:
-		fg->fake_authentic = !!pval->intval;
-		break;
-	case POWER_SUPPLY_PROP_CHIP_OK:
-		fg->fake_chip_ok = !!pval->intval;
-		break;
-#endif
 	default:
 		break;
 	}
@@ -7467,8 +7450,6 @@ static int fg_gen4_probe(struct platform_device *pdev)
 	chip->calib_level = -EINVAL;
 	fg->param.batt_soc = -EINVAL;
 	fg->fake_temp = -EINVAL;
-	fg->fake_authentic = -EINVAL;
-	fg->fake_chip_ok = -EINVAL;
 	fg->maxim_cycle_count = INT_MIN;
 	chip->vbat_critical_low_count = 0;
 	fg->param.smooth_batt_soc = 0;
